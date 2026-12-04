@@ -5,14 +5,24 @@ import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.app.PendingIntent
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.PowerManager
 import android.provider.MediaStore
 import android.util.Base64
+import android.view.WindowManager
 import android.webkit.*
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -25,11 +35,22 @@ import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
 import org.json.JSONObject
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : AppCompatActivity(), SensorEventListener {
+
     private lateinit var web: WebView
     private var mesh: MeshManager? = null
     private var pendingMeshId: String? = null
     private val host = "appassets.androidplatform.net"
+
+    // Audio & Proximity
+    private lateinit var audioManager: AudioManager
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private var sensorManager: SensorManager? = null
+    private var proximitySensor: Sensor? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var isSpeakerOn = false
+    private var isCallActive = false
+    private var isProximityNear = false
 
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         pendingMeshId?.let { startMesh(it) }
@@ -39,6 +60,21 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Notifs.ensure(this)
+
+        // Audio Manager setup
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+        // Proximity Sensor setup
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        proximitySensor = sensorManager?.getDefaultSensor(Sensor.TYPE_PROXIMITY)
+
+        // WakeLock for keeping CPU alive during calls
+        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = powerManager.newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK,
+            "NexusZ::CallWakeLock"
+        )
+
         web = WebView(this)
         setContentView(web)
 
@@ -49,8 +85,10 @@ class MainActivity : AppCompatActivity() {
             allowFileAccess = false
             allowContentAccess = false
         }
+
         val loader = WebViewAssetLoader.Builder()
-            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).build()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
 
         web.webViewClient = object : WebViewClientCompat() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
@@ -62,18 +100,21 @@ class MainActivity : AppCompatActivity() {
                 return true
             }
         }
+
         web.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
                 runOnUiThread {
                     if (request.origin.host == host) request.grant(request.resources) else request.deny()
                 }
             }
+
             override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult): Boolean {
                 AlertDialog.Builder(this@MainActivity).setMessage(message)
                     .setPositiveButton("OK") { _, _ -> result.confirm() }
                     .setOnCancelListener { result.confirm() }.show()
                 return true
             }
+
             override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult): Boolean {
                 AlertDialog.Builder(this@MainActivity).setMessage(message)
                     .setPositiveButton("OK") { _, _ -> result.confirm() }
@@ -82,6 +123,7 @@ class MainActivity : AppCompatActivity() {
                 return true
             }
         }
+
         web.addJavascriptInterface(Bridge(), "NativeBridge")
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -98,18 +140,143 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun requestRuntimePermissions() {
-        val p = mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+        val p = mutableListOf(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.CAMERA
+        )
         if (Build.VERSION.SDK_INT >= 31) {
-            p += listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT)
+            p += listOf(
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_ADVERTISE,
+                Manifest.permission.BLUETOOTH_CONNECT
+            )
         } else {
             p += Manifest.permission.ACCESS_FINE_LOCATION
         }
         if (Build.VERSION.SDK_INT >= 33) {
-            p += listOf(Manifest.permission.NEARBY_WIFI_DEVICES, Manifest.permission.POST_NOTIFICATIONS)
+            p += listOf(
+                Manifest.permission.NEARBY_WIFI_DEVICES,
+                Manifest.permission.POST_NOTIFICATIONS
+            )
         }
+        // MODIFY_AUDIO_SETTINGS for controlling audio routing
+        p += Manifest.permission.MODIFY_AUDIO_SETTINGS
+
         val need = p.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
         if (need.isNotEmpty()) permLauncher.launch(need.toTypedArray())
     }
+
+    // ========== AUDIO CONTROL ==========
+
+    private fun requestAudioFocus() {
+        val attributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(attributes)
+            .setAcceptsDelayedFocusGain(true)
+            .build()
+
+        audioManager.requestAudioFocus(request)
+        audioFocusRequest = request
+    }
+
+    private fun abandonAudioFocus() {
+        audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+        audioFocusRequest = null
+    }
+
+    private fun setCallAudioMode(speakerOn: Boolean) {
+        isSpeakerOn = speakerOn
+        isCallActive = true
+
+        // Request audio focus for voice communication
+        requestAudioFocus()
+
+        // Set audio mode to in-communication (VoIP)
+        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+
+        // Route audio to earpiece or speaker
+        audioManager.isSpeakerphoneOn = speakerOn
+
+        // Keep screen on during call (but proximity sensor will handle it)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        // Acquire wake lock for background audio
+        wakeLock?.acquire(10 * 60 * 1000L) // 10 minutes max
+
+        // Register proximity sensor
+        proximitySensor?.let {
+            sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+        }
+
+        // Notify JS about audio state
+        runOnUiThread {
+            web.evaluateJavascript("window.onAudioModeChange && window.onAudioModeChange(${speakerOn})", null)
+        }
+    }
+
+    private fun resetCallAudioMode() {
+        isCallActive = false
+        isProximityNear = false
+
+        // Reset audio mode
+        audioManager.mode = AudioManager.MODE_NORMAL
+        audioManager.isSpeakerphoneOn = false
+
+        // Release wake lock
+        wakeLock?.release()
+
+        // Abandon audio focus
+        abandonAudioFocus()
+
+        // Unregister proximity sensor
+        sensorManager?.unregisterListener(this)
+
+        // Remove keep screen on flag
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        // Reset proximity state (turn screen back on if it was off)
+        if (Build.VERSION.SDK_INT >= 27) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+
+        // Notify JS
+        runOnUiThread {
+            web.evaluateJavascript("window.onAudioModeChange && window.onAudioModeChange(false)", null)
+        }
+    }
+
+    // ========== PROXIMITY SENSOR ==========
+
+    override fun onSensorChanged(event: SensorEvent?) {
+        if (event?.sensor?.type == Sensor.TYPE_PROXIMITY && isCallActive) {
+            val isNear = event.values[0] < event.sensor.maximumRange
+            if (isNear != isProximityNear) {
+                isProximityNear = isNear
+                runOnUiThread {
+                    if (isNear) {
+                        // Phone near ear - turn off screen, use earpiece
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        // Force earpiece
+                        audioManager.isSpeakerphoneOn = false
+                        isSpeakerOn = false
+                        web.evaluateJavascript("window.onProximityChange && window.onProximityChange(true)", null)
+                    } else {
+                        // Phone away from ear - turn on screen
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        web.evaluateJavascript("window.onProximityChange && window.onProximityChange(false)", null)
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+
+    // ========== MESH ==========
 
     private fun startMesh(id: String) {
         try {
@@ -119,8 +286,10 @@ class MainActivity : AppCompatActivity() {
                     onPeer = { web.post { web.evaluateJavascript("window.onNativePeer && window.onNativePeer()", null) } })
             }
             mesh?.start(id)
-        } catch (_: Exception) { /* permission abhi nahi mili; grant ke baad dobara try hoga */ }
+        } catch (_: Exception) { /* permission abhi nahi mili */ }
     }
+
+    // ========== NATIVE BRIDGE ==========
 
     inner class Bridge {
         @JavascriptInterface fun meshStart(id: String) { pendingMeshId = id; runOnUiThread { startMesh(id) } }
@@ -141,7 +310,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface fun saveFile(name: String, mime: String, b64: String) {
             try {
-                val safe = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "file" }
+                val safe = name.replace(Regex("[/:*?\"<>|]"), "_").ifBlank { "file" }
                 val v = ContentValues().apply {
                     put(MediaStore.Downloads.DISPLAY_NAME, safe)
                     put(MediaStore.Downloads.MIME_TYPE, mime.ifBlank { "application/octet-stream" })
@@ -153,7 +322,50 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread { Toast.makeText(this@MainActivity, "Save failed", Toast.LENGTH_SHORT).show() }
             }
         }
+
+        // ========== NEW: Audio Control Methods ==========
+
+        @JavascriptInterface fun startCallAudio() {
+            runOnUiThread { setCallAudioMode(false) } // Default: earpiece
+        }
+
+        @JavascriptInterface fun endCallAudio() {
+            runOnUiThread { resetCallAudioMode() }
+        }
+
+        @JavascriptInterface fun toggleSpeaker(speakerOn: Boolean) {
+            runOnUiThread {
+                if (isCallActive) {
+                    audioManager.isSpeakerphoneOn = speakerOn
+                    isSpeakerOn = speakerOn
+                    web.evaluateJavascript("window.onAudioModeChange && window.onAudioModeChange(${speakerOn})", null)
+                }
+            }
+        }
+
+        @JavascriptInterface fun isSpeakerOn(): Boolean = isSpeakerOn
     }
 
-    override fun onDestroy() { mesh?.stop(); web.destroy(); super.onDestroy() }
+    override fun onDestroy() {
+        // Cleanup audio on destroy
+        if (isCallActive) resetCallAudioMode()
+        mesh?.stop()
+        web.destroy()
+        super.onDestroy()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Don't unregister sensor here - keep it active during call
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Re-register sensor if call is active
+        if (isCallActive) {
+            proximitySensor?.let {
+                sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+            }
+        }
+    }
 }
