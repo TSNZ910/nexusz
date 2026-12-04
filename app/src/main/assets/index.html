@@ -36,7 +36,7 @@ h1 { font-size:28px; letter-spacing:2px; margin-bottom:10px; }
 .iconbtn { background:none; border:none; color:#8b949e; font-size:18px; cursor:pointer; padding:8px; }
 .iconbtn.rec { color:#ff4757; }
 .list-container { flex:1; overflow-y:auto; background:#0d1117; padding-bottom: 70px; }
-.list-item { display:flex; align-items:center; padding:14px 16px; border-bottom:1px solid #21262d; cursor:pointer; position: relative; }
+.list-item { position: relative; overflow: hidden; border-bottom: 1px solid #21262d; background: #0d1117; }
 .list-item:active { background:#161b22; }
 .avatar { position:relative; width:45px; height:45px; border-radius:50%; background:#21262d; display:flex; align-items:center; justify-content:center; margin-right:12px; color:#00ff88; font-size:18px; flex-shrink:0; }
 .status-badge { position:absolute; bottom:0; right:0; width:12px; height:12px; border-radius:50%; border:2px solid #0d1117; background:#8b949e; }
@@ -97,12 +97,14 @@ input:checked + .slider:before { transform: translateX(24px); }
 .call-info { position:absolute; top:40px; width:100%; text-align:center; z-index:401; }
 .call-info h2 { font-size:20px; margin-bottom:5px; }
 .call-info p { font-size:14px; color:#00ff88; }
-.call-controls { position:absolute; bottom:40px; width:100%; display:flex; justify-content:center; gap:30px; z-index:401; }
+.call-controls { position:absolute; bottom:40px; width:100%; display:flex; justify-content:center; gap:20px; z-index:401; }
 .call-btn { width:60px; height:60px; border-radius:50%; border:none; font-size:24px; cursor:pointer; color:#fff; }
 .call-btn.end { background:#ff4757; }
 .call-btn.accept { background:#00ff88; color:#0d1117; }
 .call-btn.mute { background:#333; }
 .call-btn.mute.active { background:#ff4757; }
+.call-btn#btnSpeaker { background:#333; }
+.call-btn#btnSpeaker.active { background:#00ff88; color:#0d1117; }
 #call-ui.audio-mode #remoteVideo, #call-ui.audio-mode #localVideo { display: none; }
 #call-ui.audio-mode .call-info { top: 40%; }
 .toast { position:fixed; bottom:80px; left:50%; transform:translateX(-50%); background:#00ff88; color:#0d1117; padding:12px 24px; border-radius:25px; font-weight:bold; opacity:0; transition:0.3s; pointer-events:none; z-index:500; font-size:14px; max-width:90%; text-align:center; }
@@ -111,6 +113,96 @@ input:checked + .slider:before { transform: translateX(24px); }
 .voice-play { width:36px; height:36px; border-radius:50%; background:rgba(255,255,255,0.2); border:none; color:inherit; display:flex; align-items:center; justify-content:center; cursor:pointer; }
 .file-msg { display:flex; flex-direction:column; gap:8px; }
 .file-download { background:rgba(255,255,255,0.2); padding:8px 12px; border-radius:8px; text-decoration:none; color:inherit; display:inline-flex; align-items:center; gap:8px; font-size:13px; }
+
+/* Swipe to Delete/Archive Styles */
+.swipe-background {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.swipe-background.delete {
+  background: #ff4757;
+  justify-content: flex-start;
+}
+.swipe-background.archive {
+  background: #00aaff;
+  justify-content: flex-end;
+}
+.swipe-background i {
+  font-size: 24px;
+  color: white;
+  transition: transform 0.2s ease;
+}
+.swipe-background.active {
+  opacity: 1;
+}
+.swipe-background.active i {
+  transform: scale(1.3);
+}
+.list-item-content {
+  position: relative;
+  background: #0d1117;
+  z-index: 1;
+  transition: transform 0.3s ease;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 14px 16px;
+}
+
+/* Confirmation Modal Styles */
+.confirm-modal {
+  display: none;
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0, 0, 0, 0.8);
+  justify-content: center;
+  align-items: center;
+  z-index: 600;
+}
+.confirm-modal.active {
+  display: flex;
+}
+.confirm-box {
+  background: #161b22;
+  padding: 30px;
+  border-radius: 15px;
+  width: 90%;
+  max-width: 400px;
+  text-align: center;
+  border: 1px solid #30363d;
+}
+.confirm-icon {
+  font-size: 50px;
+  margin-bottom: 15px;
+}
+.confirm-icon.delete { color: #ff4757; }
+.confirm-icon.archive { color: #00aaff; }
+.confirm-title { font-size: 18px; font-weight: bold; margin-bottom: 10px; }
+.confirm-message { font-size: 14px; color: #8b949e; margin-bottom: 25px; }
+.confirm-buttons { display: flex; gap: 10px; }
+.confirm-btn { flex: 1; padding: 12px; border: none; border-radius: 10px; font-weight: bold; font-size: 15px; cursor: pointer; }
+.confirm-btn.cancel { background: #21262d; color: #8b949e; }
+.confirm-btn.delete { background: #ff4757; color: white; }
+.confirm-btn.archive { background: #00aaff; color: white; }
+
+/* Archive Section Styles */
+.archive-section { display: none; padding: 20px; background: #0d1117; border-top: 1px solid #30363d; }
+.archive-section.active { display: block; }
+.archive-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+.archive-title { font-size: 16px; font-weight: bold; color: #8b949e; }
+.archive-toggle { background: none; border: none; color: #00ff88; font-size: 14px; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -139,6 +231,13 @@ input:checked + .slider:before { transform: translateX(24px); }
   <div id="tab-chats" class="tab-content active">
     <div class="app-header"><div class="header-title">Nexus-Z</div></div>
     <div class="list-container" id="chatList"></div>
+    <div class="archive-section" id="archiveSection">
+      <div class="archive-header">
+        <div class="archive-title">📦 Archived Chats</div>
+        <button class="archive-toggle" id="toggleArchive">Hide</button>
+      </div>
+      <div id="archiveList"></div>
+    </div>
   </div>
   <div id="tab-contacts" class="tab-content">
     <div class="app-header"><div class="header-title">Contacts</div></div>
@@ -228,6 +327,7 @@ input:checked + .slider:before { transform: translateX(24px); }
   </div>
   <div class="call-controls">
     <button class="call-btn mute" id="btnMute"><i class="fa-solid fa-microphone"></i></button>
+    <button class="call-btn" id="btnSpeaker"><i class="fa-solid fa-volume-off"></i></button>
     <button class="call-btn end" id="btnEndCall"><i class="fa-solid fa-phone-slash"></i></button>
   </div>
 </div>
@@ -289,11 +389,21 @@ input:checked + .slider:before { transform: translateX(24px); }
   </div>
 </div>
 
+<div class="confirm-modal" id="confirmModal">
+  <div class="confirm-box">
+    <i class="confirm-icon" id="confirmIcon"></i>
+    <div class="confirm-title" id="confirmTitle"></div>
+    <div class="confirm-message" id="confirmMessage"></div>
+    <div class="confirm-buttons">
+      <button class="confirm-btn cancel" id="confirmCancel">Cancel</button>
+      <button class="confirm-btn" id="confirmAction">Action</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
-// TURN server yahan add karo (mobile data / strict NAT par calls ke liye zaroori):
-// { urls:'turn:YOUR_TURN_HOST:443', username:'USER', credential:'PASS' }
 const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
@@ -308,6 +418,8 @@ let localStream = null, currentCall = null, incomingCall = null, callTimer = nul
 let mediaRecorder = null, recordedChunks = [], isRecording = false, recInterval = null, recSeconds = 0;
 let audioCtx = null, ringInterval = null;
 let isMuted = false;
+let isCallActive = false;
+let isSpeakerActive = false;
 
 const $ = (id) => document.getElementById(id);
 const NB = window.NativeBridge || null;
@@ -391,69 +503,284 @@ function ensureContact(peerId) {
 function contactName(peerId) { const c = getContacts().find(x => x.peerId === peerId); return c ? c.displayName : peerToDisplay(peerId); }
 function isOnline(peerId) { return !!(connections[peerId] && connections[peerId].open); }
 
+/* ---------- SWIPE TO DELETE/ARCHIVE ---------- */
+let swipeStartX = 0;
+let swipeCurrentX = 0;
+let swiping = false;
+let currentSwipeItem = null;
+let wasSwiped = false;
+const SWIPE_THRESHOLD = 80;
+
+function initSwipe(item, type, id) {
+  const content = item.querySelector('.list-item-content');
+  const deleteBg = item.querySelector('.swipe-background.delete');
+  const archiveBg = item.querySelector('.swipe-background.archive');
+  
+  item.addEventListener('touchstart', (e) => {
+    swipeStartX = e.touches[0].clientX;
+    swiping = true;
+    wasSwiped = false;
+    swipeCurrentX = swipeStartX;
+    currentSwipeItem = { element: item, type, id, content, deleteBg, archiveBg };
+  });
+  
+  item.addEventListener('touchmove', (e) => {
+    if (!swiping) return;
+    swipeCurrentX = e.touches[0].clientX;
+    const diff = swipeCurrentX - swipeStartX;
+    
+    if (Math.abs(diff) > 10) {
+      e.preventDefault();
+      wasSwiped = true;
+      
+      if (diff > 0) {
+        content.style.transform = `translateX(${Math.min(diff, 150)}px)`;
+        if (deleteBg) deleteBg.classList.toggle('active', diff > SWIPE_THRESHOLD);
+        if (archiveBg) archiveBg.classList.remove('active');
+      } else {
+        content.style.transform = `translateX(${Math.max(diff, -150)}px)`;
+        if (archiveBg) archiveBg.classList.toggle('active', Math.abs(diff) > SWIPE_THRESHOLD);
+        if (deleteBg) deleteBg.classList.remove('active');
+      }
+    }
+  });
+  
+  item.addEventListener('touchend', () => {
+    if (!swiping) return;
+    swiping = false;
+    
+    const diff = swipeCurrentX - swipeStartX;
+    
+    if (diff > SWIPE_THRESHOLD) {
+      showConfirmModal('delete', type, id);
+    } else if (diff < -SWIPE_THRESHOLD) {
+      showConfirmModal('archive', type, id);
+    }
+    
+    content.style.transform = 'translateX(0)';
+    if (deleteBg) deleteBg.classList.remove('active');
+    if (archiveBg) archiveBg.classList.remove('active');
+    
+    if (wasSwiped) {
+      setTimeout(() => { wasSwiped = false; }, 300);
+    }
+  });
+}
+
+function showConfirmModal(action, type, id) {
+  const modal = $('confirmModal');
+  const icon = $('confirmIcon');
+  const title = $('confirmTitle');
+  const message = $('confirmMessage');
+  const actionBtn = $('confirmAction');
+  
+  let name = '';
+  if (type === 'chat' || type === 'contact') {
+    const contacts = getContacts();
+    const c = contacts.find(x => x.peerId === id);
+    name = c ? c.displayName : id;
+  } else if (type === 'call') {
+    const calls = getCalls();
+    const c = calls.find(x => x.timestamp === id);
+    name = c ? c.displayName : 'this call';
+  }
+  
+  if (action === 'delete') {
+    icon.className = 'confirm-icon delete';
+    icon.innerHTML = '<i class="fa-solid fa-trash"></i>';
+    title.textContent = `Delete ${name}?`;
+    message.textContent = 'यह action वापस नहीं हो सकता।';
+    actionBtn.className = 'confirm-btn delete';
+    actionBtn.textContent = 'Delete';
+    actionBtn.onclick = () => confirmAction('delete', type, id);
+  } else if (action === 'archive') {
+    icon.className = 'confirm-icon archive';
+    icon.innerHTML = '<i class="fa-solid fa-box-archive"></i>';
+    title.textContent = `Archive ${name}?`;
+    message.textContent = 'यह chat Archived section में चली जाएगी।';
+    actionBtn.className = 'confirm-btn archive';
+    actionBtn.textContent = 'Archive';
+    actionBtn.onclick = () => confirmAction('archive', type, id);
+  }
+  
+  modal.classList.add('active');
+}
+
+$('confirmCancel').onclick = () => {
+  $('confirmModal').classList.remove('active');
+};
+
+function confirmAction(action, type, id) {
+  $('confirmModal').classList.remove('active');
+  
+  if (action === 'delete') {
+    if (type === 'chat') deleteChat(id);
+    else if (type === 'contact') deleteContact(id);
+    else if (type === 'call') deleteCall(id);
+  } else if (action === 'archive') {
+    if (type === 'chat') archiveChat(id);
+  }
+}
+
+function archiveChat(peerId) {
+  const contacts = getContacts();
+  const c = contacts.find(x => x.peerId === peerId);
+  if (c) {
+    c.archived = true;
+    saveContacts(contacts);
+    renderChats();
+    toast("Chat archived ✅");
+  }
+}
+
+function unarchiveChat(peerId) {
+  const contacts = getContacts();
+  const c = contacts.find(x => x.peerId === peerId);
+  if (c) {
+    c.archived = false;
+    saveContacts(contacts);
+    renderChats();
+    toast("Chat unarchived ✅");
+  }
+}
+
+function deleteCall(timestamp) {
+  const calls = getCalls().filter(c => c.timestamp !== timestamp);
+  lsSet('nexus_call_history', JSON.stringify(calls));
+  renderCalls();
+  toast("Call history deleted ✅");
+}
+
 function renderChats() {
-  const list = getContacts().filter(c => c.lastMessage || c.lastTime);
+  const allContacts = getContacts();
+  const activeContacts = allContacts.filter(c => !c.archived && (c.lastMessage || c.lastTime));
+  const archivedContacts = allContacts.filter(c => c.archived && (c.lastMessage || c.lastTime));
+  
   const container = $('chatList');
-  if (list.length === 0) { container.innerHTML = '<div style="text-align:center; color:#8b949e; padding:60px;"><i class="fa-solid fa-comment-slash" style="font-size:50px; opacity:0.5;"></i><p>No chats yet.</p></div>'; return; }
-  list.sort((a, b) => (b.lastTime || 0) - (a.lastTime || 0));
-  container.innerHTML = '';
-  list.forEach(c => {
-    const div = document.createElement('div'); div.className = 'list-item';
-    div.innerHTML = `<div class="avatar"><i class="fa-solid fa-user-secret"></i><span class="status-badge ${isOnline(c.peerId) ? 'online' : ''}"></span></div>
-      <div class="item-info"><div class="item-name">${esc(c.displayName)}</div><div class="item-sub">${esc(c.lastMessage || 'No messages')}</div></div>
-      <div style="font-size:11px; color:#8b949e;">${c.lastTime ? formatTime(c.lastTime) : ''}</div>
-      <button class="delete-btn"><i class="fa-solid fa-trash"></i></button>`;
-    div.querySelector('.delete-btn').onclick = (e) => deleteChat(c.peerId, e);
-    div.onclick = () => openChat(c.peerId, c.displayName);
-    container.appendChild(div);
-  });
+  const archiveSection = $('archiveSection');
+  
+  if (activeContacts.length === 0) {
+    container.innerHTML = '<div style="text-align:center; color:#8b949e; padding:60px;"><i class="fa-solid fa-comment-slash" style="font-size:50px; opacity:0.5;"></i><p>No chats yet.</p></div>';
+  } else {
+    activeContacts.sort((a, b) => (b.lastTime || 0) - (a.lastTime || 0));
+    container.innerHTML = '';
+    activeContacts.forEach(c => {
+      const div = document.createElement('div');
+      div.className = 'list-item';
+      div.innerHTML = `
+        <div class="swipe-background delete"><i class="fa-solid fa-trash"></i></div>
+        <div class="swipe-background archive"><i class="fa-solid fa-box-archive"></i></div>
+        <div class="list-item-content">
+          <div class="avatar"><i class="fa-solid fa-user-secret"></i><span class="status-badge ${isOnline(c.peerId) ? 'online' : ''}"></span></div>
+          <div class="item-info"><div class="item-name">${esc(c.displayName)}</div><div class="item-sub">${esc(c.lastMessage || 'No messages')}</div></div>
+          <div style="font-size:11px; color:#8b949e;">${c.lastTime ? formatTime(c.lastTime) : ''}</div>
+        </div>
+      `;
+      div.querySelector('.list-item-content').onclick = () => { if (wasSwiped) return; openChat(c.peerId, c.displayName); };
+      initSwipe(div, 'chat', c.peerId);
+      container.appendChild(div);
+    });
+  }
+  
+  if (archivedContacts.length > 0) {
+    archiveSection.classList.add('active');
+    const archiveList = $('archiveList');
+    archiveList.innerHTML = '';
+    archivedContacts.forEach(c => {
+      const div = document.createElement('div');
+      div.className = 'list-item';
+      div.innerHTML = `
+        <div class="avatar"><i class="fa-solid fa-box-archive" style="color:#00aaff;"></i></div>
+        <div class="item-info"><div class="item-name">${esc(c.displayName)}</div><div class="item-sub">${esc(c.lastMessage || 'No messages')}</div></div>
+        <button class="archive-toggle" onclick="unarchiveChat('${c.peerId}')">Unarchive</button>
+      `;
+      archiveList.appendChild(div);
+    });
+  } else {
+    archiveSection.classList.remove('active');
+  }
 }
+
 function deleteChat(peerId, event) {
-  event.stopPropagation();
-  if (confirm("Delete chat?")) {
-    localStorage.removeItem('nexus_msgs_' + peerId); localStorage.removeItem('nexus_local_queue_' + peerId);
-    const contacts = getContacts(); const c = contacts.find(x => x.peerId === peerId);
-    if (c) { c.lastMessage = null; c.lastTime = null; saveContacts(contacts); }
-    renderAllTabs();
-  }
+  if (event) event.stopPropagation();
+  localStorage.removeItem('nexus_msgs_' + peerId);
+  localStorage.removeItem('nexus_local_queue_' + peerId);
+  const contacts = getContacts();
+  const c = contacts.find(x => x.peerId === peerId);
+  if (c) { c.lastMessage = null; c.lastTime = null; saveContacts(contacts); }
+  renderAllTabs();
+  toast("Chat deleted ✅");
 }
+
 function renderContacts() {
-  const list = getContacts(); const container = $('contactList');
-  if (list.length === 0) { container.innerHTML = '<div style="text-align:center; color:#8b949e; padding:60px;"><i class="fa-solid fa-user-group" style="font-size:50px; opacity:0.5;"></i><p>No contacts.</p></div>'; return; }
+  const list = getContacts();
+  const container = $('contactList');
+  if (list.length === 0) {
+    container.innerHTML = '<div style="text-align:center; color:#8b949e; padding:60px;"><i class="fa-solid fa-user-group" style="font-size:50px; opacity:0.5;"></i><p>No contacts.</p></div>';
+    return;
+  }
   container.innerHTML = '';
   list.forEach(c => {
-    const div = document.createElement('div'); div.className = 'list-item';
-    div.innerHTML = `<div class="avatar"><i class="fa-solid fa-user-secret"></i><span class="status-badge ${isOnline(c.peerId) ? 'online' : ''}"></span></div>
-      <div class="item-info"><div class="item-name">${esc(c.displayName)}</div><div class="item-sub">${esc(peerToDisplay(c.peerId))}</div></div>
-      <button class="delete-btn"><i class="fa-solid fa-trash"></i></button>`;
-    div.querySelector('.delete-btn').onclick = (e) => deleteContact(c.peerId, e);
-    div.onclick = () => openChat(c.peerId, c.displayName);
+    const div = document.createElement('div');
+    div.className = 'list-item';
+    div.innerHTML = `
+      <div class="swipe-background delete"><i class="fa-solid fa-trash"></i></div>
+      <div class="list-item-content">
+        <div class="avatar"><i class="fa-solid fa-user-secret"></i><span class="status-badge ${isOnline(c.peerId) ? 'online' : ''}"></span></div>
+        <div class="item-info"><div class="item-name">${esc(c.displayName)}</div><div class="item-sub">${esc(peerToDisplay(c.peerId))}</div></div>
+      </div>
+    `;
+    div.querySelector('.list-item-content').onclick = () => { if (wasSwiped) return; openChat(c.peerId, c.displayName); };
+    initSwipe(div, 'contact', c.peerId);
     container.appendChild(div);
   });
 }
+
 function deleteContact(peerId, event) {
-  event.stopPropagation();
-  if (confirm("Delete contact?")) {
-    saveContacts(getContacts().filter(c => c.peerId !== peerId));
-    localStorage.removeItem('nexus_msgs_' + peerId); localStorage.removeItem('nexus_local_queue_' + peerId);
-    renderAllTabs();
-  }
+  if (event) event.stopPropagation();
+  saveContacts(getContacts().filter(c => c.peerId !== peerId));
+  localStorage.removeItem('nexus_msgs_' + peerId);
+  localStorage.removeItem('nexus_local_queue_' + peerId);
+  const allCalls = getCalls().filter(c => c.peerId !== peerId);
+  lsSet('nexus_call_history', JSON.stringify(allCalls));
+  renderAllTabs();
+  toast("Contact और उसकी सारी History डिलीट हो गई ✅");
 }
+
 function renderCalls() {
-  const list = getCalls(); const container = $('callList');
-  if (list.length === 0) { container.innerHTML = '<div style="text-align:center; color:#8b949e; padding:60px;"><i class="fa-solid fa-phone-slash" style="font-size:50px; opacity:0.5;"></i><p>No calls.</p></div>'; return; }
-  list.sort((a, b) => b.timestamp - a.timestamp); container.innerHTML = '';
+  const list = getCalls();
+  const container = $('callList');
+  if (list.length === 0) {
+    container.innerHTML = '<div style="text-align:center; color:#8b949e; padding:60px;"><i class="fa-solid fa-phone-slash" style="font-size:50px; opacity:0.5;"></i><p>No calls.</p></div>';
+    return;
+  }
+  list.sort((a, b) => b.timestamp - a.timestamp);
+  container.innerHTML = '';
   list.forEach(c => {
     const iconClass = c.type === 'incoming' ? 'fa-arrow-down' : (c.type === 'outgoing' ? 'fa-arrow-up' : 'fa-phone-slash');
     const color = c.type === 'incoming' ? '#00ff88' : (c.type === 'outgoing' ? '#00aaff' : '#ff4757');
-    const div = document.createElement('div'); div.className = 'list-item';
-    div.innerHTML = `<div class="avatar" style="color:${color}"><i class="fa-solid ${iconClass}"></i></div>
-      <div class="item-info"><div class="item-name">${esc(c.displayName)}</div><div class="item-sub">${c.isVideo ? 'Video' : 'Audio'} Call${c.type === 'missed' ? ' (Missed)' : ''}</div></div>
-      <div style="font-size:11px; color:#8b949e;">${formatTime(c.timestamp)}</div>`;
+    const div = document.createElement('div');
+    div.className = 'list-item';
+    div.innerHTML = `
+      <div class="swipe-background delete"><i class="fa-solid fa-trash"></i></div>
+      <div class="list-item-content">
+        <div class="avatar" style="color:${color}"><i class="fa-solid ${iconClass}"></i></div>
+        <div class="item-info"><div class="item-name">${esc(c.displayName)}</div><div class="item-sub">${c.isVideo ? 'Video' : 'Audio'} Call${c.type === 'missed' ? ' (Missed)' : ''}</div></div>
+        <div style="font-size:11px; color:#8b949e;">${formatTime(c.timestamp)}</div>
+      </div>
+    `;
+    initSwipe(div, 'call', c.timestamp);
     container.appendChild(div);
   });
 }
-$('btnClearCalls').addEventListener('click', () => { if (confirm("Clear?")) { localStorage.removeItem('nexus_call_history'); renderCalls(); } });
+
+$('btnClearCalls').addEventListener('click', () => {
+  if (confirm("Clear all call history?")) {
+    localStorage.removeItem('nexus_call_history');
+    renderCalls();
+    toast("Call history cleared ✅");
+  }
+});
 
 /* ---------- KARMA & MESH ---------- */
 function getKarma() { try { return JSON.parse(localStorage.getItem('nexus_karma') || '{"points":0,"relayed":0}'); } catch { return { points:0, relayed:0 }; } }
@@ -533,7 +860,6 @@ function markSeen(id) {
 function getRelayStore() { try { return JSON.parse(localStorage.getItem('nexus_relay_store') || '[]').filter(p => Date.now() - p.ts < RELAY_AGE); } catch { return []; } }
 function saveRelayStore(l) { lsSet('nexus_relay_store', JSON.stringify(l.slice(-RELAY_MAX))); }
 
-// Sender: E2E-encrypted packet connected neighbours ko do; wo (agar Mesh ON) aage pohchayenge
 async function sendViaMesh(peerId, item) {
   if (!(await ensureShared(peerId))) return false;
   const enc = await encStr(peerId, JSON.stringify({ text:item.text, ts:item.ts }));
@@ -738,14 +1064,40 @@ $('msgInput').addEventListener('keypress', (e) => { if (e.key === 'Enter') sendT
 
 $('btnAttach').addEventListener('click', () => { if (!canSend(currentPeerId)) return toast("User offline / not secure yet!"); $('fileInput').click(); });
 $('fileInput').addEventListener('change', async (e) => {
-  const file = e.target.files[0]; e.target.value = ''; if (!file) return;
-  if (file.size > 500000) { toast("Max 500KB"); return; }
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  
+  if (file.size > 5000000) {
+    toast("Max 5MB allowed. Please choose a smaller file.");
+    return;
+  }
+  
   const peerId = currentPeerId;
-  if (!canSend(peerId)) return toast("User offline!");
-  const base64 = bytesToB64(new Uint8Array(await file.arrayBuffer()));
-  connections[peerId].send({ type:'file', fileName:file.name, enc: await encStr(peerId, base64) });
-  const msg = { type:'file', fileName:file.name, downloadUrl:`data:${file.type || 'application/octet-stream'};base64,${base64}`, direction:'sent', timestamp:Date.now() };
-  saveMessage(peerId, msg); renderMessage(msg); updateContactLast(peerId, '📎 File');
+  if (!canSend(peerId)) return toast("User offline / not secure yet!");
+  
+  try {
+    toast("Encrypting & Sending file...");
+    const base64 = bytesToB64(new Uint8Array(await file.arrayBuffer()));
+    const encrypted = await encStr(peerId, base64);
+    
+    connections[peerId].send({ type:'file', fileName:file.name, enc: encrypted });
+    
+    const msg = {
+      type:'file',
+      fileName:file.name,
+      downloadUrl:`data:${file.type || 'application/octet-stream'};base64,${base64}`,
+      direction:'sent',
+      timestamp:Date.now()
+    };
+    saveMessage(peerId, msg);
+    renderMessage(msg);
+    updateContactLast(peerId, '📎 File: ' + file.name);
+    toast("File sent successfully!");
+  } catch (err) {
+    console.error("File send error:", err);
+    toast("File send failed. Try a smaller file (< 1MB).");
+  }
 });
 
 /* ---------- VOICE NOTES ---------- */
@@ -791,8 +1143,14 @@ function initiateCall(type) {
   $('call-ui').classList.toggle('audio-mode', type === 'audio');
   $('callStatus').textContent = "Calling...";
   isMuted = false;
+  isCallActive = true;
+  isSpeakerActive = false;
   $('btnMute').classList.remove('active'); $('btnMute').innerHTML = '<i class="fa-solid fa-microphone"></i>';
+  $('btnSpeaker').classList.remove('active'); $('btnSpeaker').innerHTML = '<i class="fa-solid fa-volume-off"></i>';
   startRingtone();
+
+  // Activate earpiece audio mode via Native Bridge
+  if (NB) { try { NB.startCallAudio(); } catch (e) {} }
 
   if (isOnline(peerId)) {
     navigator.mediaDevices.getUserMedia({ video: type === 'video', audio: true }).then((stream) => {
@@ -857,7 +1215,12 @@ $('btnAcceptCall').addEventListener('click', () => {
   const displayName = contactName(call.peer);
   const callType = call.metadata?.type || 'video';
   isMuted = false;
+  isCallActive = true;
+  isSpeakerActive = false;
   $('btnMute').classList.remove('active'); $('btnMute').innerHTML = '<i class="fa-solid fa-microphone"></i>';
+  $('btnSpeaker').classList.remove('active'); $('btnSpeaker').innerHTML = '<i class="fa-solid fa-volume-off"></i>';
+  // Activate earpiece audio mode via Native Bridge
+  if (NB) { try { NB.startCallAudio(); } catch (e) {} }
   navigator.mediaDevices.getUserMedia({ video: callType === 'video', audio: true }).then((stream) => {
     localStream = stream;
     if (callType === 'video') $('localVideo').srcObject = stream;
@@ -882,7 +1245,35 @@ $('btnMute').addEventListener('click', () => {
   toast(isMuted ? "Muted" : "Unmuted");
 });
 
+/* ---------- SPEAKER TOGGLE ---------- */
+$('btnSpeaker').addEventListener('click', () => {
+  if (!NB || !isCallActive) return;
+  isSpeakerActive = !isSpeakerActive;
+  $('btnSpeaker').classList.toggle('active', isSpeakerActive);
+  $('btnSpeaker').innerHTML = isSpeakerActive 
+    ? '<i class="fa-solid fa-volume-up"></i>' 
+    : '<i class="fa-solid fa-volume-off"></i>';
+  try { NB.toggleSpeaker(isSpeakerActive); } catch (e) {}
+  toast(isSpeakerActive ? "Speaker ON 🔊" : "Earpiece ON 🔈");
+});
+
+window.onAudioModeChange = function(speakerOn) {
+  isSpeakerActive = speakerOn;
+  $('btnSpeaker').classList.toggle('active', speakerOn);
+  $('btnSpeaker').innerHTML = speakerOn 
+    ? '<i class="fa-solid fa-volume-up"></i>' 
+    : '<i class="fa-solid fa-volume-off"></i>';
+};
+
+window.onProximityChange = function(isNear) {
+  // Silent - proximity changes are handled natively
+};
+
 function endCallUI() {
+  // Reset audio mode via Native Bridge
+  if (NB) { try { NB.endCallAudio(); } catch (e) {} }
+  isCallActive = false;
+  isSpeakerActive = false;
   clearTimeout(callTimer);
   $('call-ui').classList.remove('active');
   $('remoteVideo').srcObject = null; $('localVideo').srcObject = null;
@@ -990,7 +1381,7 @@ function initPeer(id) {
   });
 }
 window.handleBack = function () {
-  for (const m of ['modalTurn','modalProfile','modalRestore','modalPanicConfirm','modalAddContact']) if ($(m).classList.contains('active')) { $(m).classList.remove('active'); return true; }
+  for (const m of ['modalTurn','modalProfile','modalRestore','modalPanicConfirm','modalAddContact','confirmModal']) if ($(m).classList.contains('active')) { $(m).classList.remove('active'); return true; }
   if ($('modalRecovery').classList.contains('active')) { $('btnCloseRecovery').click(); return true; }
   if ($('call-ui').classList.contains('active') || $('incoming-call-ui').classList.contains('active')) return true;
   if ($('chat-screen').classList.contains('active')) { $('btnBackChat').click(); return true; }
