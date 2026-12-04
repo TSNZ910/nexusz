@@ -1,40 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- ========== PERMISSIONS (सबसे पहले, application से पहले) ========== -->
-    
-    <!-- Basic Permissions -->
+    <!-- ========== BASIC PERMISSIONS ========== -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
-    
-    <!-- Media Permissions -->
+
+    <!-- ========== MEDIA PERMISSIONS ========== -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
-    
-    <!-- Bluetooth Permissions -->
+
+    <!-- ========== BLUETOOTH PERMISSIONS ========== -->
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
-    
-    <!-- Location Permissions -->
+
+    <!-- ========== LOCATION PERMISSIONS ========== -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    
-    <!-- Nearby Devices -->
+
+    <!-- ========== NEARBY DEVICES ========== -->
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
-    
-    <!-- Notifications -->
+
+    <!-- ========== NOTIFICATIONS ========== -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    
-    <!-- Audio & Power (नई permissions जो अभी add करनी हैं) -->
+
+    <!-- ========== AUDIO & POWER (नई permissions) ========== -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- ========== FOREGROUND SERVICE ========== -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
+    <!-- ========== BOOT COMPLETED (Auto-start after restart) ========== -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- ========== HARDWARE FEATURES ========== -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -48,6 +51,7 @@
         android:theme="@style/Theme.NexusZ"
         android:usesCleartextTraffic="false">
 
+        <!-- MainActivity -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -60,6 +64,7 @@
             </intent-filter>
         </activity>
 
+        <!-- KeepAliveService (Background Mesh Relay) -->
         <service
             android:name=".KeepAliveService"
             android:exported="false"
@@ -68,6 +73,17 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="peer_to_peer_messaging" />
         </service>
+
+        <!-- BootReceiver (Auto-start after phone restart) -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.REBOOT" />
+            </intent-filter>
+        </receiver>
+
     </application>
 
 </manifest>
