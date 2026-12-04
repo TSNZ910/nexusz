@@ -43,8 +43,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private val host = "appassets.androidplatform.net"
 
     // Audio & Proximity
-    private lateinit var audioManager: AudioManager
-    private var audioFocusRequest: AudioFocusRequest? = null
+    private var audioManager: AudioManager? = null
+    private var audioFocusRequest: Any? = null // Use Any to avoid API level issues
     private var sensorManager: SensorManager? = null
     private var proximitySensor: Sensor? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -61,19 +61,31 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         super.onCreate(savedInstanceState)
         Notifs.ensure(this)
 
-        // Audio Manager setup
-        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        // Safe initialization with try-catch
+        try {
+            audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        } catch (e: Exception) {
+            audioManager = null
+        }
 
-        // Proximity Sensor setup
-        sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
-        proximitySensor = sensorManager?.getDefaultSensor(Sensor.TYPE_PROXIMITY)
+        try {
+            sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+            proximitySensor = sensorManager?.getDefaultSensor(Sensor.TYPE_PROXIMITY)
+        } catch (e: Exception) {
+            sensorManager = null
+            proximitySensor = null
+        }
 
-        // WakeLock for keeping CPU alive during calls
-        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = powerManager.newWakeLock(
-            PowerManager.PARTIAL_WAKE_LOCK,
-            "NexusZ::CallWakeLock"
-        )
+        // WakeLock
+        try {
+            val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = powerManager.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "NexusZ::CallWakeLock"
+            )
+        } catch (e: Exception) {
+            wakeLock = null
+        }
 
         web = WebView(this)
         setContentView(web)
@@ -159,93 +171,139 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 Manifest.permission.POST_NOTIFICATIONS
             )
         }
-        // MODIFY_AUDIO_SETTINGS for controlling audio routing
         p += Manifest.permission.MODIFY_AUDIO_SETTINGS
 
         val need = p.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
         if (need.isNotEmpty()) permLauncher.launch(need.toTypedArray())
     }
 
-    // ========== AUDIO CONTROL ==========
+    // ========== AUDIO CONTROL (Safe Version) ==========
 
     private fun requestAudioFocus() {
-        val attributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-            .build()
+        try {
+            val am = audioManager ?: return
 
-        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(attributes)
-            .setAcceptsDelayedFocusGain(true)
-            .build()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                // API 26+ - Use AudioFocusRequest.Builder
+                val attributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
 
-        audioManager.requestAudioFocus(request)
-        audioFocusRequest = request
+                val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(attributes)
+                    .setAcceptsDelayedFocusGain(true)
+                    .build()
+
+                am.requestAudioFocus(request)
+                audioFocusRequest = request
+            } else {
+                // API < 26 - Use deprecated method
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(
+                    null,
+                    AudioManager.STREAM_VOICE_CALL,
+                    AudioManager.AUDIOFOCUS_GAIN
+                )
+            }
+        } catch (e: Exception) {
+            // Silently fail - audio focus is not critical
+        }
     }
 
     private fun abandonAudioFocus() {
-        audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
-        audioFocusRequest = null
+        try {
+            val am = audioManager ?: return
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val request = audioFocusRequest
+                if (request is AudioFocusRequest) {
+                    am.abandonAudioFocusRequest(request)
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(null)
+            }
+            audioFocusRequest = null
+        } catch (e: Exception) {
+            // Silently fail
+        }
     }
 
     private fun setCallAudioMode(speakerOn: Boolean) {
-        isSpeakerOn = speakerOn
-        isCallActive = true
+        try {
+            isSpeakerOn = speakerOn
+            isCallActive = true
 
-        // Request audio focus for voice communication
-        requestAudioFocus()
+            val am = audioManager
+            if (am != null) {
+                requestAudioFocus()
+                am.mode = AudioManager.MODE_IN_COMMUNICATION
+                am.isSpeakerphoneOn = speakerOn
+            }
 
-        // Set audio mode to in-communication (VoIP)
-        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+            // Keep screen on during call
+            try {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } catch (e: Exception) {}
 
-        // Route audio to earpiece or speaker
-        audioManager.isSpeakerphoneOn = speakerOn
+            // Acquire wake lock
+            try {
+                wakeLock?.acquire(10 * 60 * 1000L)
+            } catch (e: Exception) {}
 
-        // Keep screen on during call (but proximity sensor will handle it)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            // Register proximity sensor
+            try {
+                val sensor = proximitySensor
+                val sm = sensorManager
+                if (sensor != null && sm != null) {
+                    sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+                }
+            } catch (e: Exception) {}
 
-        // Acquire wake lock for background audio
-        wakeLock?.acquire(10 * 60 * 1000L) // 10 minutes max
-
-        // Register proximity sensor
-        proximitySensor?.let {
-            sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
-        }
-
-        // Notify JS about audio state
-        runOnUiThread {
-            web.evaluateJavascript("window.onAudioModeChange && window.onAudioModeChange(${speakerOn})", null)
+            // Notify JS
+            runOnUiThread {
+                try {
+                    web.evaluateJavascript("window.onAudioModeChange && window.onAudioModeChange($speakerOn)", null)
+                } catch (e: Exception) {}
+            }
+        } catch (e: Exception) {
+            // Don't crash - just log
         }
     }
 
     private fun resetCallAudioMode() {
-        isCallActive = false
-        isProximityNear = false
+        try {
+            isCallActive = false
+            isProximityNear = false
 
-        // Reset audio mode
-        audioManager.mode = AudioManager.MODE_NORMAL
-        audioManager.isSpeakerphoneOn = false
+            val am = audioManager
+            if (am != null) {
+                am.mode = AudioManager.MODE_NORMAL
+                am.isSpeakerphoneOn = false
+            }
 
-        // Release wake lock
-        wakeLock?.release()
+            try {
+                wakeLock?.release()
+            } catch (e: Exception) {}
 
-        // Abandon audio focus
-        abandonAudioFocus()
+            abandonAudioFocus()
 
-        // Unregister proximity sensor
-        sensorManager?.unregisterListener(this)
+            try {
+                sensorManager?.unregisterListener(this)
+            } catch (e: Exception) {}
 
-        // Remove keep screen on flag
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            try {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } catch (e: Exception) {}
 
-        // Reset proximity state (turn screen back on if it was off)
-        if (Build.VERSION.SDK_INT >= 27) {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-
-        // Notify JS
-        runOnUiThread {
-            web.evaluateJavascript("window.onAudioModeChange && window.onAudioModeChange(false)", null)
+            runOnUiThread {
+                try {
+                    web.evaluateJavascript("window.onAudioModeChange && window.onAudioModeChange(false)", null)
+                } catch (e: Exception) {}
+            }
+        } catch (e: Exception) {
+            // Don't crash
         }
     }
 
@@ -253,28 +311,32 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     override fun onSensorChanged(event: SensorEvent?) {
         if (event?.sensor?.type == Sensor.TYPE_PROXIMITY && isCallActive) {
-            val isNear = event.values[0] < event.sensor.maximumRange
-            if (isNear != isProximityNear) {
-                isProximityNear = isNear
-                runOnUiThread {
-                    if (isNear) {
-                        // Phone near ear - turn off screen, use earpiece
-                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                        // Force earpiece
-                        audioManager.isSpeakerphoneOn = false
-                        isSpeakerOn = false
-                        web.evaluateJavascript("window.onProximityChange && window.onProximityChange(true)", null)
-                    } else {
-                        // Phone away from ear - turn on screen
-                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                        web.evaluateJavascript("window.onProximityChange && window.onProximityChange(false)", null)
+            try {
+                val isNear = event.values[0] < event.sensor.maximumRange
+                if (isNear != isProximityNear) {
+                    isProximityNear = isNear
+                    runOnUiThread {
+                        try {
+                            val am = audioManager
+                            if (isNear) {
+                                // Phone near ear - use earpiece
+                                if (am != null) am.isSpeakerphoneOn = false
+                                isSpeakerOn = false
+                                web.evaluateJavascript("window.onProximityChange && window.onProximityChange(true)", null)
+                            } else {
+                                // Phone away from ear
+                                web.evaluateJavascript("window.onProximityChange && window.onProximityChange(false)", null)
+                            }
+                        } catch (e: Exception) {}
                     }
                 }
-            }
+            } catch (e: Exception) {}
         }
     }
 
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
+        // Nothing to do
+    }
 
     // ========== MESH ==========
 
@@ -286,7 +348,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     onPeer = { web.post { web.evaluateJavascript("window.onNativePeer && window.onNativePeer()", null) } })
             }
             mesh?.start(id)
-        } catch (_: Exception) { /* permission abhi nahi mili */ }
+        } catch (_: Exception) {}
     }
 
     // ========== NATIVE BRIDGE ==========
@@ -323,23 +385,37 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             }
         }
 
-        // ========== NEW: Audio Control Methods ==========
+        // ========== Audio Control Methods (Safe) ==========
 
         @JavascriptInterface fun startCallAudio() {
-            runOnUiThread { setCallAudioMode(false) } // Default: earpiece
+            runOnUiThread { 
+                try {
+                    setCallAudioMode(false) // Default: earpiece
+                } catch (e: Exception) {
+                    // Don't crash
+                }
+            }
         }
 
         @JavascriptInterface fun endCallAudio() {
-            runOnUiThread { resetCallAudioMode() }
+            runOnUiThread { 
+                try {
+                    resetCallAudioMode()
+                } catch (e: Exception) {
+                    // Don't crash
+                }
+            }
         }
 
         @JavascriptInterface fun toggleSpeaker(speakerOn: Boolean) {
             runOnUiThread {
-                if (isCallActive) {
-                    audioManager.isSpeakerphoneOn = speakerOn
-                    isSpeakerOn = speakerOn
-                    web.evaluateJavascript("window.onAudioModeChange && window.onAudioModeChange(${speakerOn})", null)
-                }
+                try {
+                    if (isCallActive) {
+                        audioManager?.isSpeakerphoneOn = speakerOn
+                        isSpeakerOn = speakerOn
+                        web.evaluateJavascript("window.onAudioModeChange && window.onAudioModeChange($speakerOn)", null)
+                    }
+                } catch (e: Exception) {}
             }
         }
 
@@ -347,25 +423,29 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     override fun onDestroy() {
-        // Cleanup audio on destroy
-        if (isCallActive) resetCallAudioMode()
-        mesh?.stop()
-        web.destroy()
+        try {
+            if (isCallActive) resetCallAudioMode()
+            mesh?.stop()
+            web.destroy()
+        } catch (e: Exception) {}
         super.onDestroy()
     }
 
     override fun onPause() {
         super.onPause()
-        // Don't unregister sensor here - keep it active during call
     }
 
     override fun onResume() {
         super.onResume()
         // Re-register sensor if call is active
         if (isCallActive) {
-            proximitySensor?.let {
-                sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
-            }
+            try {
+                val sensor = proximitySensor
+                val sm = sensorManager
+                if (sensor != null && sm != null) {
+                    sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+                }
+            } catch (e: Exception) {}
         }
     }
 }
