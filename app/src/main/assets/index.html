@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>NEXUS-Z v1.5</title>
+<title>NEXUS-Z v1.6</title>
 <link rel="manifest" href="./manifest.json">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
@@ -44,7 +44,7 @@ h1 { font-size:28px; letter-spacing:2px; margin-bottom:10px; }
 .item-info { flex:1; min-width:0; }
 .item-name { font-weight:bold; font-size:15px; margin-bottom:3px; }
 .item-sub { font-size:12px; color:#8b949e; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.delete-btn { margin-left:10px; background: #ff4757; color: white; border: none; border-radius: 50%; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink:0; }
+.queue-badge { font-size:10px; color:#ffaa00; margin-left:5px; }
 #bottom-nav { position: absolute; bottom: 0; left: 0; width: 100%; height: 60px; background: #161b22; border-top: 1px solid #30363d; display: flex; justify-content: space-around; align-items: center; z-index: 100; }
 .nav-item { display: flex; flex-direction: column; align-items: center; color: #8b949e; font-size: 10px; cursor: pointer; flex: 1; }
 .nav-item i { font-size: 20px; margin-bottom: 4px; }
@@ -103,8 +103,8 @@ input:checked + .slider:before { transform: translateX(24px); }
 .call-btn.accept { background:#00ff88; color:#0d1117; }
 .call-btn.mute { background:#333; }
 .call-btn.mute.active { background:#ff4757; }
-.call-btn#btnSpeaker { background:#333; }
-.call-btn#btnSpeaker.active { background:#00ff88; color:#0d1117; }
+#btnSpeaker { background:#333; }
+#btnSpeaker.active { background:#00ff88; color:#0d1117; }
 #call-ui.audio-mode #remoteVideo, #call-ui.audio-mode #localVideo { display: none; }
 #call-ui.audio-mode .call-info { top: 40%; }
 .toast { position:fixed; bottom:80px; left:50%; transform:translateX(-50%); background:#00ff88; color:#0d1117; padding:12px 24px; border-radius:25px; font-weight:bold; opacity:0; transition:0.3s; pointer-events:none; z-index:500; font-size:14px; max-width:90%; text-align:center; }
@@ -114,79 +114,34 @@ input:checked + .slider:before { transform: translateX(24px); }
 .file-msg { display:flex; flex-direction:column; gap:8px; }
 .file-download { background:rgba(255,255,255,0.2); padding:8px 12px; border-radius:8px; text-decoration:none; color:inherit; display:inline-flex; align-items:center; gap:8px; font-size:13px; }
 
-/* Swipe to Delete/Archive Styles */
+/* Swipe Backgrounds - hidden by default */
 .swipe-background {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  padding: 0 20px;
-  z-index: 0;
-  opacity: 0;
-  transition: opacity 0.2s ease;
+  position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+  display: flex; align-items: center; padding: 0 20px;
+  z-index: 0; opacity: 0; transition: opacity 0.2s ease;
 }
-.swipe-background.delete {
-  background: #ff4757;
-  justify-content: flex-start;
-}
-.swipe-background.archive {
-  background: #00aaff;
-  justify-content: flex-end;
-}
-.swipe-background i {
-  font-size: 24px;
-  color: white;
-  transition: transform 0.2s ease;
-}
-.swipe-background.active {
-  opacity: 1;
-}
-.swipe-background.active i {
-  transform: scale(1.3);
-}
+.swipe-background.delete { background: #ff4757; justify-content: flex-start; }
+.swipe-background.archive { background: #00aaff; justify-content: flex-end; }
+.swipe-background i { font-size: 24px; color: white; transition: transform 0.2s ease; }
+.swipe-background.active { opacity: 1; }
+.swipe-background.active i { transform: scale(1.3); }
 .list-item-content {
-  position: relative;
-  background: #0d1117;
-  z-index: 1;
-  transition: transform 0.3s ease;
-  display: flex;
-  align-items: center;
-  width: 100%;
-  padding: 14px 16px;
+  position: relative; background: #0d1117; z-index: 1;
+  transition: transform 0.3s ease; display: flex;
+  align-items: center; width: 100%; padding: 14px 16px;
 }
 
-/* Confirmation Modal Styles */
+/* Confirmation Modal */
 .confirm-modal {
-  display: none;
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: rgba(0, 0, 0, 0.8);
-  justify-content: center;
-  align-items: center;
-  z-index: 600;
+  display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+  background: rgba(0, 0, 0, 0.8); justify-content: center; align-items: center; z-index: 600;
 }
-.confirm-modal.active {
-  display: flex;
-}
+.confirm-modal.active { display: flex; }
 .confirm-box {
-  background: #161b22;
-  padding: 30px;
-  border-radius: 15px;
-  width: 90%;
-  max-width: 400px;
-  text-align: center;
-  border: 1px solid #30363d;
+  background: #161b22; padding: 30px; border-radius: 15px; width: 90%;
+  max-width: 400px; text-align: center; border: 1px solid #30363d;
 }
-.confirm-icon {
-  font-size: 50px;
-  margin-bottom: 15px;
-}
+.confirm-icon { font-size: 50px; margin-bottom: 15px; }
 .confirm-icon.delete { color: #ff4757; }
 .confirm-icon.archive { color: #00aaff; }
 .confirm-title { font-size: 18px; font-weight: bold; margin-bottom: 10px; }
@@ -197,7 +152,7 @@ input:checked + .slider:before { transform: translateX(24px); }
 .confirm-btn.delete { background: #ff4757; color: white; }
 .confirm-btn.archive { background: #00aaff; color: white; }
 
-/* Archive Section Styles */
+/* Archive Section */
 .archive-section { display: none; padding: 20px; background: #0d1117; border-top: 1px solid #30363d; }
 .archive-section.active { display: block; }
 .archive-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
@@ -222,7 +177,7 @@ input:checked + .slider:before { transform: translateX(24px); }
 <div id="onboarding" class="app-screen">
   <i class="fa-solid fa-shield-halved logo"></i>
   <h1>NEXUS-Z</h1>
-  <p class="sub">v1.5 - The Brain Update</p>
+  <p class="sub">v1.6 - Mesh & Audio Update</p>
   <button class="btn-main" id="btnStart">Generate New ID</button>
   <button class="btn-main btn-secondary" id="btnRestore">Restore Existing ID</button>
 </div>
@@ -234,7 +189,6 @@ input:checked + .slider:before { transform: translateX(24px); }
     <div class="archive-section" id="archiveSection">
       <div class="archive-header">
         <div class="archive-title">📦 Archived Chats</div>
-        <button class="archive-toggle" id="toggleArchive">Hide</button>
       </div>
       <div id="archiveList"></div>
     </div>
@@ -410,16 +364,14 @@ const ICE_SERVERS = [
   { urls: 'stun:global.stun.twilio.com:3478' }
 ];
 let myKeyPair = null, myPubJwk = null, sharedKeys = {}, safetyCodes = {};
-let seenIds = new Set(), relayTimer = null;
+let seenIds = new Set(), relayTimer = null, retryTimer = null;
 const MESH_TTL = 5, RELAY_MAX = 50, RELAY_AGE = 864e5;
 
 let peer = null, connections = {}, currentPeerId = null, myDisplayId = null, myPeerId = null;
 let localStream = null, currentCall = null, incomingCall = null, callTimer = null;
 let mediaRecorder = null, recordedChunks = [], isRecording = false, recInterval = null, recSeconds = 0;
 let audioCtx = null, ringInterval = null;
-let isMuted = false;
-let isCallActive = false;
-let isSpeakerActive = false;
+let isMuted = false, isCallActive = false, isSpeakerActive = false;
 
 const $ = (id) => document.getElementById(id);
 const NB = window.NativeBridge || null;
@@ -504,35 +456,29 @@ function contactName(peerId) { const c = getContacts().find(x => x.peerId === pe
 function isOnline(peerId) { return !!(connections[peerId] && connections[peerId].open); }
 
 /* ---------- SWIPE TO DELETE/ARCHIVE ---------- */
-let swipeStartX = 0;
-let swipeCurrentX = 0;
-let swiping = false;
-let currentSwipeItem = null;
-let wasSwiped = false;
+let swipeStartX = 0, swipeCurrentX = 0, swiping = false, wasSwiped = false;
 const SWIPE_THRESHOLD = 80;
 
 function initSwipe(item, type, id) {
   const content = item.querySelector('.list-item-content');
   const deleteBg = item.querySelector('.swipe-background.delete');
   const archiveBg = item.querySelector('.swipe-background.archive');
-  
+  if (!content) return;
+
   item.addEventListener('touchstart', (e) => {
     swipeStartX = e.touches[0].clientX;
+    swipeCurrentX = swipeStartX;
     swiping = true;
     wasSwiped = false;
-    swipeCurrentX = swipeStartX;
-    currentSwipeItem = { element: item, type, id, content, deleteBg, archiveBg };
-  });
-  
+  }, { passive: true });
+
   item.addEventListener('touchmove', (e) => {
     if (!swiping) return;
     swipeCurrentX = e.touches[0].clientX;
     const diff = swipeCurrentX - swipeStartX;
-    
     if (Math.abs(diff) > 10) {
       e.preventDefault();
       wasSwiped = true;
-      
       if (diff > 0) {
         content.style.transform = `translateX(${Math.min(diff, 150)}px)`;
         if (deleteBg) deleteBg.classList.toggle('active', diff > SWIPE_THRESHOLD);
@@ -543,76 +489,49 @@ function initSwipe(item, type, id) {
         if (deleteBg) deleteBg.classList.remove('active');
       }
     }
-  });
-  
+  }, { passive: false });
+
   item.addEventListener('touchend', () => {
     if (!swiping) return;
     swiping = false;
-    
     const diff = swipeCurrentX - swipeStartX;
-    
-    if (diff > SWIPE_THRESHOLD) {
-      showConfirmModal('delete', type, id);
-    } else if (diff < -SWIPE_THRESHOLD) {
-      showConfirmModal('archive', type, id);
-    }
-    
+    if (diff > SWIPE_THRESHOLD) showConfirmModal('delete', type, id);
+    else if (diff < -SWIPE_THRESHOLD) showConfirmModal('archive', type, id);
     content.style.transform = 'translateX(0)';
     if (deleteBg) deleteBg.classList.remove('active');
     if (archiveBg) archiveBg.classList.remove('active');
-    
-    if (wasSwiped) {
-      setTimeout(() => { wasSwiped = false; }, 300);
-    }
+    if (wasSwiped) setTimeout(() => { wasSwiped = false; }, 300);
   });
 }
 
 function showConfirmModal(action, type, id) {
-  const modal = $('confirmModal');
-  const icon = $('confirmIcon');
-  const title = $('confirmTitle');
-  const message = $('confirmMessage');
-  const actionBtn = $('confirmAction');
-  
+  const modal = $('confirmModal'), icon = $('confirmIcon'), title = $('confirmTitle'), message = $('confirmMessage'), actionBtn = $('confirmAction');
   let name = '';
   if (type === 'chat' || type === 'contact') {
-    const contacts = getContacts();
-    const c = contacts.find(x => x.peerId === id);
+    const c = getContacts().find(x => x.peerId === id);
     name = c ? c.displayName : id;
   } else if (type === 'call') {
-    const calls = getCalls();
-    const c = calls.find(x => x.timestamp === id);
+    const c = getCalls().find(x => x.timestamp === id);
     name = c ? c.displayName : 'this call';
   }
-  
   if (action === 'delete') {
-    icon.className = 'confirm-icon delete';
-    icon.innerHTML = '<i class="fa-solid fa-trash"></i>';
-    title.textContent = `Delete ${name}?`;
-    message.textContent = 'यह action वापस नहीं हो सकता।';
-    actionBtn.className = 'confirm-btn delete';
-    actionBtn.textContent = 'Delete';
+    icon.className = 'confirm-icon delete'; icon.innerHTML = '<i class="fa-solid fa-trash"></i>';
+    title.textContent = `Delete ${name}?`; message.textContent = 'यह action वापस नहीं हो सकता।';
+    actionBtn.className = 'confirm-btn delete'; actionBtn.textContent = 'Delete';
     actionBtn.onclick = () => confirmAction('delete', type, id);
-  } else if (action === 'archive') {
-    icon.className = 'confirm-icon archive';
-    icon.innerHTML = '<i class="fa-solid fa-box-archive"></i>';
-    title.textContent = `Archive ${name}?`;
-    message.textContent = 'यह chat Archived section में चली जाएगी।';
-    actionBtn.className = 'confirm-btn archive';
-    actionBtn.textContent = 'Archive';
+  } else {
+    icon.className = 'confirm-icon archive'; icon.innerHTML = '<i class="fa-solid fa-box-archive"></i>';
+    title.textContent = `Archive ${name}?`; message.textContent = 'यह chat Archived section में चली जाएगी।';
+    actionBtn.className = 'confirm-btn archive'; actionBtn.textContent = 'Archive';
     actionBtn.onclick = () => confirmAction('archive', type, id);
   }
-  
   modal.classList.add('active');
 }
 
-$('confirmCancel').onclick = () => {
-  $('confirmModal').classList.remove('active');
-};
+$('confirmCancel').onclick = () => $('confirmModal').classList.remove('active');
 
 function confirmAction(action, type, id) {
   $('confirmModal').classList.remove('active');
-  
   if (action === 'delete') {
     if (type === 'chat') deleteChat(id);
     else if (type === 'contact') deleteContact(id);
@@ -623,163 +542,123 @@ function confirmAction(action, type, id) {
 }
 
 function archiveChat(peerId) {
-  const contacts = getContacts();
-  const c = contacts.find(x => x.peerId === peerId);
-  if (c) {
-    c.archived = true;
-    saveContacts(contacts);
-    renderChats();
-    toast("Chat archived ✅");
-  }
+  const contacts = getContacts(); const c = contacts.find(x => x.peerId === peerId);
+  if (c) { c.archived = true; saveContacts(contacts); renderChats(); toast("Chat archived ✅"); }
 }
-
 function unarchiveChat(peerId) {
-  const contacts = getContacts();
-  const c = contacts.find(x => x.peerId === peerId);
-  if (c) {
-    c.archived = false;
-    saveContacts(contacts);
-    renderChats();
-    toast("Chat unarchived ✅");
-  }
+  const contacts = getContacts(); const c = contacts.find(x => x.peerId === peerId);
+  if (c) { c.archived = false; saveContacts(contacts); renderChats(); toast("Chat unarchived ✅"); }
 }
-
 function deleteCall(timestamp) {
   const calls = getCalls().filter(c => c.timestamp !== timestamp);
-  lsSet('nexus_call_history', JSON.stringify(calls));
-  renderCalls();
-  toast("Call history deleted ✅");
+  lsSet('nexus_call_history', JSON.stringify(calls)); renderCalls(); toast("Call deleted ✅");
 }
 
 function renderChats() {
   const allContacts = getContacts();
   const activeContacts = allContacts.filter(c => !c.archived && (c.lastMessage || c.lastTime));
   const archivedContacts = allContacts.filter(c => c.archived && (c.lastMessage || c.lastTime));
-  
-  const container = $('chatList');
-  const archiveSection = $('archiveSection');
-  
+  const container = $('chatList'), archiveSection = $('archiveSection');
   if (activeContacts.length === 0) {
     container.innerHTML = '<div style="text-align:center; color:#8b949e; padding:60px;"><i class="fa-solid fa-comment-slash" style="font-size:50px; opacity:0.5;"></i><p>No chats yet.</p></div>';
   } else {
     activeContacts.sort((a, b) => (b.lastTime || 0) - (a.lastTime || 0));
     container.innerHTML = '';
     activeContacts.forEach(c => {
-      const div = document.createElement('div');
-      div.className = 'list-item';
+      const div = document.createElement('div'); div.className = 'list-item';
+      const qCount = getQueue(c.peerId).length;
       div.innerHTML = `
         <div class="swipe-background delete"><i class="fa-solid fa-trash"></i></div>
         <div class="swipe-background archive"><i class="fa-solid fa-box-archive"></i></div>
         <div class="list-item-content">
           <div class="avatar"><i class="fa-solid fa-user-secret"></i><span class="status-badge ${isOnline(c.peerId) ? 'online' : ''}"></span></div>
-          <div class="item-info"><div class="item-name">${esc(c.displayName)}</div><div class="item-sub">${esc(c.lastMessage || 'No messages')}</div></div>
+          <div class="item-info"><div class="item-name">${esc(c.displayName)}${qCount > 0 ? `<span class="queue-badge">⏳${qCount}</span>` : ''}</div><div class="item-sub">${esc(c.lastMessage || 'No messages')}</div></div>
           <div style="font-size:11px; color:#8b949e;">${c.lastTime ? formatTime(c.lastTime) : ''}</div>
-        </div>
-      `;
+        </div>`;
       div.querySelector('.list-item-content').onclick = () => { if (wasSwiped) return; openChat(c.peerId, c.displayName); };
       initSwipe(div, 'chat', c.peerId);
       container.appendChild(div);
     });
   }
-  
   if (archivedContacts.length > 0) {
     archiveSection.classList.add('active');
-    const archiveList = $('archiveList');
-    archiveList.innerHTML = '';
+    const archiveList = $('archiveList'); archiveList.innerHTML = '';
     archivedContacts.forEach(c => {
-      const div = document.createElement('div');
-      div.className = 'list-item';
+      const div = document.createElement('div'); div.className = 'list-item';
       div.innerHTML = `
-        <div class="avatar"><i class="fa-solid fa-box-archive" style="color:#00aaff;"></i></div>
-        <div class="item-info"><div class="item-name">${esc(c.displayName)}</div><div class="item-sub">${esc(c.lastMessage || 'No messages')}</div></div>
-        <button class="archive-toggle" onclick="unarchiveChat('${c.peerId}')">Unarchive</button>
-      `;
+        <div class="list-item-content">
+          <div class="avatar"><i class="fa-solid fa-box-archive" style="color:#00aaff;"></i></div>
+          <div class="item-info"><div class="item-name">${esc(c.displayName)}</div><div class="item-sub">${esc(c.lastMessage || 'No messages')}</div></div>
+          <button class="archive-toggle" onclick="event.stopPropagation(); unarchiveChat('${c.peerId}')">Unarchive</button>
+        </div>`;
       archiveList.appendChild(div);
     });
-  } else {
-    archiveSection.classList.remove('active');
-  }
+  } else archiveSection.classList.remove('active');
 }
 
-function deleteChat(peerId, event) {
-  if (event) event.stopPropagation();
+function deleteChat(peerId) {
   localStorage.removeItem('nexus_msgs_' + peerId);
   localStorage.removeItem('nexus_local_queue_' + peerId);
-  const contacts = getContacts();
-  const c = contacts.find(x => x.peerId === peerId);
+  const contacts = getContacts(); const c = contacts.find(x => x.peerId === peerId);
   if (c) { c.lastMessage = null; c.lastTime = null; saveContacts(contacts); }
-  renderAllTabs();
-  toast("Chat deleted ✅");
+  renderAllTabs(); toast("Chat deleted ✅");
 }
 
 function renderContacts() {
-  const list = getContacts();
-  const container = $('contactList');
+  const list = getContacts(); const container = $('contactList');
   if (list.length === 0) {
     container.innerHTML = '<div style="text-align:center; color:#8b949e; padding:60px;"><i class="fa-solid fa-user-group" style="font-size:50px; opacity:0.5;"></i><p>No contacts.</p></div>';
     return;
   }
   container.innerHTML = '';
   list.forEach(c => {
-    const div = document.createElement('div');
-    div.className = 'list-item';
+    const div = document.createElement('div'); div.className = 'list-item';
     div.innerHTML = `
       <div class="swipe-background delete"><i class="fa-solid fa-trash"></i></div>
       <div class="list-item-content">
         <div class="avatar"><i class="fa-solid fa-user-secret"></i><span class="status-badge ${isOnline(c.peerId) ? 'online' : ''}"></span></div>
         <div class="item-info"><div class="item-name">${esc(c.displayName)}</div><div class="item-sub">${esc(peerToDisplay(c.peerId))}</div></div>
-      </div>
-    `;
+      </div>`;
     div.querySelector('.list-item-content').onclick = () => { if (wasSwiped) return; openChat(c.peerId, c.displayName); };
     initSwipe(div, 'contact', c.peerId);
     container.appendChild(div);
   });
 }
 
-function deleteContact(peerId, event) {
-  if (event) event.stopPropagation();
+function deleteContact(peerId) {
   saveContacts(getContacts().filter(c => c.peerId !== peerId));
   localStorage.removeItem('nexus_msgs_' + peerId);
   localStorage.removeItem('nexus_local_queue_' + peerId);
   const allCalls = getCalls().filter(c => c.peerId !== peerId);
   lsSet('nexus_call_history', JSON.stringify(allCalls));
-  renderAllTabs();
-  toast("Contact और उसकी सारी History डिलीट हो गई ✅");
+  renderAllTabs(); toast("Contact और सारी History डिलीट हो गई ✅");
 }
 
 function renderCalls() {
-  const list = getCalls();
-  const container = $('callList');
+  const list = getCalls(); const container = $('callList');
   if (list.length === 0) {
     container.innerHTML = '<div style="text-align:center; color:#8b949e; padding:60px;"><i class="fa-solid fa-phone-slash" style="font-size:50px; opacity:0.5;"></i><p>No calls.</p></div>';
     return;
   }
-  list.sort((a, b) => b.timestamp - a.timestamp);
-  container.innerHTML = '';
+  list.sort((a, b) => b.timestamp - a.timestamp); container.innerHTML = '';
   list.forEach(c => {
     const iconClass = c.type === 'incoming' ? 'fa-arrow-down' : (c.type === 'outgoing' ? 'fa-arrow-up' : 'fa-phone-slash');
     const color = c.type === 'incoming' ? '#00ff88' : (c.type === 'outgoing' ? '#00aaff' : '#ff4757');
-    const div = document.createElement('div');
-    div.className = 'list-item';
+    const div = document.createElement('div'); div.className = 'list-item';
     div.innerHTML = `
       <div class="swipe-background delete"><i class="fa-solid fa-trash"></i></div>
       <div class="list-item-content">
         <div class="avatar" style="color:${color}"><i class="fa-solid ${iconClass}"></i></div>
         <div class="item-info"><div class="item-name">${esc(c.displayName)}</div><div class="item-sub">${c.isVideo ? 'Video' : 'Audio'} Call${c.type === 'missed' ? ' (Missed)' : ''}</div></div>
         <div style="font-size:11px; color:#8b949e;">${formatTime(c.timestamp)}</div>
-      </div>
-    `;
+      </div>`;
     initSwipe(div, 'call', c.timestamp);
     container.appendChild(div);
   });
 }
 
 $('btnClearCalls').addEventListener('click', () => {
-  if (confirm("Clear all call history?")) {
-    localStorage.removeItem('nexus_call_history');
-    renderCalls();
-    toast("Call history cleared ✅");
-  }
+  if (confirm("Clear all call history?")) { localStorage.removeItem('nexus_call_history'); renderCalls(); toast("Call history cleared ✅"); }
 });
 
 /* ---------- KARMA & MESH ---------- */
@@ -802,7 +681,7 @@ $('meshToggle').addEventListener('change', (e) => {
   if (e.target.checked) meshTick();
 });
 
-/* ---------- E2E ENCRYPTION (ECDH P-256 + AES-GCM-256) ---------- */
+/* ---------- E2E ENCRYPTION ---------- */
 function bytesToB64(u8) { let b = ''; const CH = 0x8000; for (let i = 0; i < u8.length; i += CH) b += String.fromCharCode.apply(null, u8.subarray(i, i + CH)); return btoa(b); }
 function b64ToBytes(b64) { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
 async function initKeys() {
@@ -839,7 +718,7 @@ function trustPeerKey(peerId, jwk) {
   const contacts = getContacts(); const c = contacts.find(x => x.peerId === peerId);
   if (!c) return true;
   if (c.pubKey) {
-    if (c.pubKey.x !== jwk.x || c.pubKey.y !== jwk.y) { alert("⚠️ " + c.displayName + " ki security key badal gayi hai! Ho sakta hai koi beech me hai. Connection block kar diya. Contact delete karke dobara add karo agar tum unhe jaante ho."); return false; }
+    if (c.pubKey.x !== jwk.x || c.pubKey.y !== jwk.y) { alert("⚠️ " + c.displayName + " ki security key badal gayi hai! Connection block kar diya."); return false; }
     return true;
   }
   c.pubKey = { x: jwk.x, y: jwk.y }; saveContacts(contacts); return true;
@@ -861,59 +740,98 @@ function getRelayStore() { try { return JSON.parse(localStorage.getItem('nexus_r
 function saveRelayStore(l) { lsSet('nexus_relay_store', JSON.stringify(l.slice(-RELAY_MAX))); }
 
 async function sendViaMesh(peerId, item) {
-  if (!(await ensureShared(peerId))) return false;
+  console.log('🔐 Encrypting message for mesh relay');
+  if (!(await ensureShared(peerId))) { console.log('❌ No shared key - cannot encrypt'); return false; }
   const enc = await encStr(peerId, JSON.stringify({ text:item.text, ts:item.ts }));
   const pkt = { type:'relay', id:item.id, from:myPeerId, to:peerId, ttl:MESH_TTL, ts:Date.now(), enc };
+  console.log('📡 Broadcasting packet to nearby devices');
   let n = 0;
   for (const [pid, c] of Object.entries(connections)) if (pid !== peerId && c.open && n < 3) { c.send(pkt); n++; }
-  n += nativeBroadcast(pkt);
+  const nativeCount = nativeBroadcast(pkt);
+  console.log('📡 Native broadcast sent to', nativeCount, 'devices');
+  n += nativeCount;
   return n > 0;
 }
+
 async function meshPush(peerId) {
-  const q = getQueue(peerId); let changed = false;
-  for (const it of q) if (it.id && !it.meshed && await sendViaMesh(peerId, it).catch(() => false)) { it.meshed = true; changed = true; }
-  if (changed) lsSet('nexus_local_queue_' + peerId, JSON.stringify(q));
+  const q = getQueue(peerId);
+  if (q.length === 0) return;
+  console.log('📤 Attempting to push', q.length, 'messages via mesh');
+  let changed = false;
+  for (const it of q) {
+    if (it.id && !it.meshed) {
+      const success = await sendViaMesh(peerId, it).catch((e) => { console.error('❌ Mesh send failed:', e); return false; });
+      if (success) { it.meshed = true; changed = true; console.log('✅ Message sent via mesh'); }
+      else console.log('⚠️ No mesh nodes available');
+    }
+  }
+  if (changed) { lsSet('nexus_local_queue_' + peerId, JSON.stringify(q)); toast('📡 Messages sent via Mesh Relay!'); }
 }
+
 async function handleRelay(fromPeer, pkt) {
-  if (!pkt || !pkt.id || !pkt.to || !pkt.from || !pkt.enc || typeof pkt.ttl !== 'number') return;
+  console.log('📥 Received relay packet from:', fromPeer);
+  if (!pkt || !pkt.id || !pkt.to || !pkt.from || !pkt.enc || typeof pkt.ttl !== 'number') { console.log('❌ Invalid packet structure'); return; }
   if (pkt.to === myPeerId) {
+    console.log('🎯 Packet is for me!');
     if (seenIds.has(pkt.id)) return;
     try {
       await ensureShared(pkt.from); if (!sharedKeys[pkt.from]) return;
       const o = JSON.parse(await decStr(pkt.from, pkt.enc));
       if (!markSeen(pkt.id)) return;
       receiveMessage(pkt.from, { type:'text', text:String(o.text), direction:'received', timestamp:Date.now(), via:'mesh' }, String(o.text));
-      toast("📡 Message mesh ke through aaya");
-    } catch (e) {}
+      toast("📡 Message received via Mesh Relay!");
+    } catch (e) { console.error('❌ Failed to process relay packet:', e); }
     return;
   }
-  if (localStorage.getItem('nexus_mesh_mode') !== 'true' || pkt.ttl <= 0 || pkt.from === myPeerId) return;
+  if (localStorage.getItem('nexus_mesh_mode') !== 'true') { console.log('⚠️ Mesh Mode OFF - not relaying'); return; }
+  if (pkt.ttl <= 0 || pkt.from === myPeerId) return;
   if (!markSeen('r:' + pkt.id)) return;
+  console.log('📤 Relaying packet with TTL:', pkt.ttl - 1);
   const out = { id:pkt.id, from:pkt.from, to:pkt.to, ts:pkt.ts, enc:pkt.enc, ttl:pkt.ttl - 1 };
   const direct = connections[pkt.to];
   if (direct && direct.open) { direct.send(out); addKarma(10); return; }
   const st = getRelayStore(); st.push(out); saveRelayStore(st);
   let n = 0;
   for (const [pid, c] of Object.entries(connections)) if (pid !== fromPeer && pid !== pkt.from && c.open && out.ttl > 0 && n < 2) { c.send(out); n++; }
-  nativeBroadcast(out);
-  toast("📦 Kisi ka message hold kiya (deliver karunga)");
+  n += nativeBroadcast(out);
+  if (n > 0) { toast("📦 Kisi ka message relay kiya (+10 Karma)"); addKarma(10); }
 }
+
 function flushRelayStore(pid) {
   const c = connections[pid]; if (!c || !c.open) return;
   const keep = []; let n = 0;
   getRelayStore().forEach(p => { if (p.to === pid) { c.send(p); n++; } else keep.push(p); });
   if (n) { saveRelayStore(keep); for (let i = 0; i < n; i++) addKarma(10); }
 }
-function nativeBroadcast(obj) { if (!NB) return 0; try { return NB.meshBroadcast(JSON.stringify(obj)) || 0; } catch (e) { return 0; } }
+
+function nativeBroadcast(obj) {
+  if (!NB) { console.log('❌ NativeBridge not available'); return 0; }
+  try {
+    const count = NB.meshBroadcast(JSON.stringify(obj));
+    console.log('✅ Broadcast sent to', count, 'devices');
+    return count || 0;
+  } catch (e) { console.error('❌ Native broadcast failed:', e); return 0; }
+}
+
 window.onNativeMesh = function (json) { try { const p = JSON.parse(json); if (p && p.type === 'relay') handleRelay('nearby', p); } catch (e) {} };
 window.onNativePeer = function () { getRelayStore().forEach(p => { if (p.ttl > 0) nativeBroadcast(p); }); };
+
 function meshTick() {
   const online = peer && !peer.destroyed && !peer.disconnected && peer.open;
+  const meshMode = localStorage.getItem('nexus_mesh_mode') === 'true';
+  console.log('🔄 Mesh Tick - Online:', online, 'Mesh Mode:', meshMode);
   if (online) getContacts().forEach(c => { if (!connections[c.peerId]) connectToPeer(c.peerId); });
-  getContacts().forEach(c => { if (!isOnline(c.peerId) && getQueue(c.peerId).length) meshPush(c.peerId); });
+  getContacts().forEach(c => {
+    const queue = getQueue(c.peerId);
+    if (queue.length > 0) {
+      console.log('📨 Queued messages for', c.displayName, ':', queue.length);
+      if (online) flushLocalQueue(c.peerId);
+      else if (meshMode) meshPush(c.peerId);
+    }
+  });
 }
-function canSend(peerId) { return isOnline(peerId) && !!sharedKeys[peerId]; }
 
+function canSend(peerId) { return isOnline(peerId) && !!sharedKeys[peerId]; }
 function renderSettings() { $('settingsMyId').textContent = myDisplayId || 'Not generated'; }
 
 /* ---------- CHAT ---------- */
@@ -931,7 +849,6 @@ function connectToPeer(peerId) {
   connections[peerId] = conn;
   setupConnection(conn, peerId);
 }
-
 function receiveMessage(peerId, msg, preview) {
   ensureContact(peerId);
   saveMessage(peerId, msg);
@@ -939,13 +856,11 @@ function receiveMessage(peerId, msg, preview) {
   updateContactLast(peerId, preview);
   if (NB && (document.hidden || !document.hasFocus() || currentPeerId !== peerId)) { try { NB.notify(contactName(peerId), 'New message'); } catch (e) {} }
 }
-
 function setupConnection(conn, peerId) {
   if (currentPeerId === peerId) updateDataStatus(false);
   conn.on('open', async () => {
     try { await keysReady; conn.send({ type:'key', jwk: myPubJwk }); } catch (e) { toast("Encryption unavailable"); }
-    flushRelayStore(peerId);
-    renderChats(); renderContacts();
+    flushRelayStore(peerId); renderChats(); renderContacts();
   });
   conn.on('data', async (data) => {
     try {
@@ -977,21 +892,26 @@ function setupConnection(conn, peerId) {
   });
   conn.on('error', () => { if (currentPeerId === peerId) updateDataStatus(false); });
 }
-
 async function flushLocalQueue(peerId) {
   const queue = getQueue(peerId);
   if (!canSend(peerId) || queue.length === 0) return;
-  localStorage.removeItem('nexus_local_queue_' + peerId);
   const conn = connections[peerId];
-  for (const item of queue) if (item.type === 'text') conn.send({ type:'text', id:item.id || uid(), enc: await encStr(peerId, item.text) });
+  let sentCount = 0;
+  for (const item of queue) {
+    if (item.type === 'text') {
+      try { conn.send({ type:'text', id:item.id || uid(), enc: await encStr(peerId, item.text) }); sentCount++; }
+      catch (e) { break; }
+    }
+  }
+  const remaining = queue.slice(sentCount);
+  lsSet('nexus_local_queue_' + peerId, JSON.stringify(remaining));
   const msgs = getMessages(peerId);
   let deliveredCount = 0;
-  msgs.forEach(m => { if (m.pending) { m.pending = false; deliveredCount++; } });
+  msgs.forEach(m => { if (m.pending && queue.find(q => q.id === m.id)) { m.pending = false; deliveredCount++; } });
   lsSet('nexus_msgs_' + peerId, JSON.stringify(msgs));
   if (currentPeerId === peerId) { $('msgBox').innerHTML = ''; msgs.forEach(m => renderMessage(m)); }
-  if (deliveredCount > 0) toast(`✅ ${deliveredCount} message(s) delivered!`);
+  if (deliveredCount > 0) toast(`✅ ${deliveredCount} queued message(s) delivered!`);
 }
-
 function updateDataStatus(ready) {
   const el = $('chatDataStatus');
   el.innerHTML = ready ? '<i class="fa-solid fa-lock" style="color:#00ff88;"></i> Online · Encrypted' : '<i class="fa-solid fa-circle"></i> Offline';
@@ -1001,15 +921,13 @@ function updateContactLast(peerId, text) {
   const contacts = getContacts(); const c = contacts.find(x => x.peerId === peerId);
   if (c) { c.lastMessage = text; c.lastTime = Date.now(); saveContacts(contacts); renderChats(); }
 }
-
 function renderMessage(msg) {
   const box = $('msgBox'); const div = document.createElement('div'); div.className = `msg ${msg.direction}`;
   if (msg.pending) div.classList.add('pending');
   const time = document.createElement('span'); time.className = 'msg-time';
   time.textContent = formatTime(msg.timestamp) + (msg.pending ? ' ⏳' : '') + (msg.via === 'mesh' ? ' 📡' : '');
-  if (msg.type === 'text') {
-    div.appendChild(document.createTextNode(msg.text)); div.appendChild(time);
-  } else if (msg.type === 'file') {
+  if (msg.type === 'text') { div.appendChild(document.createTextNode(msg.text)); div.appendChild(time); }
+  else if (msg.type === 'file') {
     div.classList.add('file-msg');
     const name = document.createElement('div'); name.style.fontWeight = 'bold'; name.textContent = msg.fileName; div.appendChild(name);
     if (msg.downloadUrl) {
@@ -1039,65 +957,42 @@ function togglePlay(btn, url) {
   icon.className = 'fa-solid fa-pause';
   audio.onended = () => { icon.className = 'fa-solid fa-play'; };
 }
-
 async function sendText() {
   const input = $('msgInput'); const text = input.value.trim();
   if (!text || !currentPeerId) return;
   const peerId = currentPeerId;
-  const msg = { type:'text', text, direction:'sent', timestamp:Date.now(), pending:false, id:uid() };
+  const msg = { type:'text', text, direction:'sent', timestamp:Date.now(), pending:true, id:uid() };
   input.value = '';
   if (canSend(peerId)) {
-    try { connections[peerId].send({ type:'text', id:msg.id, enc: await encStr(peerId, text) }); } catch (e) { msg.pending = true; }
-  } else { msg.pending = true; }
+    try { connections[peerId].send({ type:'text', id:msg.id, enc: await encStr(peerId, text) }); msg.pending = false; toast("Message sent ✅"); }
+    catch (e) { msg.pending = true; }
+  }
   if (msg.pending) {
     const item = { type:'text', text, id:msg.id, ts:msg.timestamp, meshed:false };
-    item.meshed = await sendViaMesh(peerId, item).catch(() => false);
     const queue = getQueue(peerId); queue.push(item);
     lsSet('nexus_local_queue_' + peerId, JSON.stringify(queue));
-    toast(item.meshed ? "📡 Offline. Mesh se bheja + queue me." : "Offline. Message queued.");
+    toast("⏳ No connection. Message queued. Will auto-send when available.");
     if (!connections[peerId]) connectToPeer(peerId);
   }
   saveMessage(peerId, msg); renderMessage(msg); updateContactLast(peerId, text);
 }
 $('btnSend').addEventListener('click', sendText);
 $('msgInput').addEventListener('keypress', (e) => { if (e.key === 'Enter') sendText(); });
-
 $('btnAttach').addEventListener('click', () => { if (!canSend(currentPeerId)) return toast("User offline / not secure yet!"); $('fileInput').click(); });
 $('fileInput').addEventListener('change', async (e) => {
-  const file = e.target.files[0];
-  e.target.value = '';
-  if (!file) return;
-  
-  if (file.size > 5000000) {
-    toast("Max 5MB allowed. Please choose a smaller file.");
-    return;
-  }
-  
+  const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+  if (file.size > 5000000) { toast("Max 5MB allowed. Please choose a smaller file."); return; }
   const peerId = currentPeerId;
   if (!canSend(peerId)) return toast("User offline / not secure yet!");
-  
   try {
     toast("Encrypting & Sending file...");
     const base64 = bytesToB64(new Uint8Array(await file.arrayBuffer()));
     const encrypted = await encStr(peerId, base64);
-    
     connections[peerId].send({ type:'file', fileName:file.name, enc: encrypted });
-    
-    const msg = {
-      type:'file',
-      fileName:file.name,
-      downloadUrl:`data:${file.type || 'application/octet-stream'};base64,${base64}`,
-      direction:'sent',
-      timestamp:Date.now()
-    };
-    saveMessage(peerId, msg);
-    renderMessage(msg);
-    updateContactLast(peerId, '📎 File: ' + file.name);
+    const msg = { type:'file', fileName:file.name, downloadUrl:`data:${file.type || 'application/octet-stream'};base64,${base64}`, direction:'sent', timestamp:Date.now() };
+    saveMessage(peerId, msg); renderMessage(msg); updateContactLast(peerId, '📎 File: ' + file.name);
     toast("File sent successfully!");
-  } catch (err) {
-    console.error("File send error:", err);
-    toast("File send failed. Try a smaller file (< 1MB).");
-  }
+  } catch (err) { console.error("File send error:", err); toast("File send failed. Try a smaller file (< 1MB)."); }
 });
 
 /* ---------- VOICE NOTES ---------- */
@@ -1142,16 +1037,11 @@ function initiateCall(type) {
   $('call-ui').classList.add('active');
   $('call-ui').classList.toggle('audio-mode', type === 'audio');
   $('callStatus').textContent = "Calling...";
-  isMuted = false;
-  isCallActive = true;
-  isSpeakerActive = false;
+  isMuted = false; isCallActive = true; isSpeakerActive = false;
   $('btnMute').classList.remove('active'); $('btnMute').innerHTML = '<i class="fa-solid fa-microphone"></i>';
   $('btnSpeaker').classList.remove('active'); $('btnSpeaker').innerHTML = '<i class="fa-solid fa-volume-off"></i>';
   startRingtone();
-
-  // Activate earpiece audio mode via Native Bridge
   if (NB) { try { NB.startCallAudio(); } catch (e) {} }
-
   if (isOnline(peerId)) {
     navigator.mediaDevices.getUserMedia({ video: type === 'video', audio: true }).then((stream) => {
       localStream = stream;
@@ -1214,12 +1104,9 @@ $('btnAcceptCall').addEventListener('click', () => {
   $('incoming-call-ui').classList.remove('active'); stopRingtone();
   const displayName = contactName(call.peer);
   const callType = call.metadata?.type || 'video';
-  isMuted = false;
-  isCallActive = true;
-  isSpeakerActive = false;
+  isMuted = false; isCallActive = true; isSpeakerActive = false;
   $('btnMute').classList.remove('active'); $('btnMute').innerHTML = '<i class="fa-solid fa-microphone"></i>';
   $('btnSpeaker').classList.remove('active'); $('btnSpeaker').innerHTML = '<i class="fa-solid fa-volume-off"></i>';
-  // Activate earpiece audio mode via Native Bridge
   if (NB) { try { NB.startCallAudio(); } catch (e) {} }
   navigator.mediaDevices.getUserMedia({ video: callType === 'video', audio: true }).then((stream) => {
     localStream = stream;
@@ -1245,14 +1132,11 @@ $('btnMute').addEventListener('click', () => {
   toast(isMuted ? "Muted" : "Unmuted");
 });
 
-/* ---------- SPEAKER TOGGLE ---------- */
 $('btnSpeaker').addEventListener('click', () => {
   if (!NB || !isCallActive) return;
   isSpeakerActive = !isSpeakerActive;
   $('btnSpeaker').classList.toggle('active', isSpeakerActive);
-  $('btnSpeaker').innerHTML = isSpeakerActive 
-    ? '<i class="fa-solid fa-volume-up"></i>' 
-    : '<i class="fa-solid fa-volume-off"></i>';
+  $('btnSpeaker').innerHTML = isSpeakerActive ? '<i class="fa-solid fa-volume-up"></i>' : '<i class="fa-solid fa-volume-off"></i>';
   try { NB.toggleSpeaker(isSpeakerActive); } catch (e) {}
   toast(isSpeakerActive ? "Speaker ON 🔊" : "Earpiece ON 🔈");
 });
@@ -1260,20 +1144,13 @@ $('btnSpeaker').addEventListener('click', () => {
 window.onAudioModeChange = function(speakerOn) {
   isSpeakerActive = speakerOn;
   $('btnSpeaker').classList.toggle('active', speakerOn);
-  $('btnSpeaker').innerHTML = speakerOn 
-    ? '<i class="fa-solid fa-volume-up"></i>' 
-    : '<i class="fa-solid fa-volume-off"></i>';
+  $('btnSpeaker').innerHTML = speakerOn ? '<i class="fa-solid fa-volume-up"></i>' : '<i class="fa-solid fa-volume-off"></i>';
 };
-
-window.onProximityChange = function(isNear) {
-  // Silent - proximity changes are handled natively
-};
+window.onProximityChange = function(isNear) { /* handled natively */ };
 
 function endCallUI() {
-  // Reset audio mode via Native Bridge
   if (NB) { try { NB.endCallAudio(); } catch (e) {} }
-  isCallActive = false;
-  isSpeakerActive = false;
+  isCallActive = false; isSpeakerActive = false;
   clearTimeout(callTimer);
   $('call-ui').classList.remove('active');
   $('remoteVideo').srcObject = null; $('localVideo').srcObject = null;
@@ -1340,7 +1217,6 @@ $('btnStart').addEventListener('click', () => {
   $('modalRecovery').classList.add('active');
   initPeer(myPeerId);
 });
-
 $('btnTurn').addEventListener('click', () => {
   let t = {}; try { t = JSON.parse(localStorage.getItem('nexus_turn') || '{}'); } catch (e) {}
   $('turnUrl').value = t.url || ''; $('turnUser').value = t.user || ''; $('turnPass').value = t.pass || '';
@@ -1366,6 +1242,15 @@ function initPeer(id) {
   peer = new Peer(id, { config: { iceServers: getIce() } });
   peer.on('open', () => { renderAllTabs(); meshTick(); });
   clearInterval(relayTimer); relayTimer = setInterval(meshTick, 45000);
+  clearInterval(retryTimer); retryTimer = setInterval(() => {
+    getContacts().forEach(c => {
+      const queue = getQueue(c.peerId);
+      if (queue.length > 0) {
+        if (isOnline(c.peerId)) flushLocalQueue(c.peerId);
+        else if (localStorage.getItem('nexus_mesh_mode') === 'true') meshPush(c.peerId);
+      }
+    });
+  }, 30000);
   if (NB) { try { NB.meshStart(myPeerId); } catch (e) {} }
   peer.on('connection', (conn) => { connections[conn.peer] = conn; setupConnection(conn, conn.peer); renderAllTabs(); });
   peer.on('disconnected', () => { setTimeout(() => { if (peer && !peer.destroyed) peer.reconnect(); }, 2000); });
@@ -1380,6 +1265,7 @@ function initPeer(id) {
     else toast("Error: " + err.type);
   });
 }
+
 window.handleBack = function () {
   for (const m of ['modalTurn','modalProfile','modalRestore','modalPanicConfirm','modalAddContact','confirmModal']) if ($(m).classList.contains('active')) { $(m).classList.remove('active'); return true; }
   if ($('modalRecovery').classList.contains('active')) { $('btnCloseRecovery').click(); return true; }
