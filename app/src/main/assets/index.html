@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>NEXUS-Z v1.8.1</title>
+<title>NEXUS-Z v1.8.2</title>
 <link rel="manifest" href="./manifest.json">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
@@ -171,7 +171,7 @@ input:checked + .slider:before { transform: translateX(24px); }
 <div id="onboarding" class="app-screen">
   <i class="fa-solid fa-shield-halved logo"></i>
   <h1>NEXUS-Z</h1>
-  <p class="sub">v1.8.1 - Mesh Indicator Fix</p>
+  <p class="sub">v1.8.2 - Stable Mesh</p>
   <button class="btn-main" id="btnStart">Generate New ID</button>
   <button class="btn-main btn-secondary" id="btnRestore">Restore Existing ID</button>
 </div>
@@ -865,17 +865,12 @@ async function handleRelay(fromPeer, pkt) {
 
 function flushRelayStore(pid) { const c = connections[pid]; if (!c || !c.open) return; const keep = []; let n = 0; getRelayStore().forEach(p => { if (p.to === pid) { c.send(p); n++; } else keep.push(p); }); if (n) { saveRelayStore(keep); for (let i = 0; i < n; i++) addKarma(10); } }
 function nativeBroadcast(obj) { if (!NB) return 0; try { const count = NB.meshBroadcast(JSON.stringify(obj)); return count || 0; } catch (e) { return 0; } }
+
+// ✅ FIXED: Simple increment - no Android call
 window.onNativeMesh = function (json) { try { const p = JSON.parse(json); if (p) handleRelay('nearby', p); } catch (e) {} };
 window.onNativePeer = function () { 
-  if (NB) {
-    try {
-      const actualCount = NB.meshNodeCount();
-      if (actualCount > meshNodesNearby) {
-        meshNodesNearby = actualCount;
-        updateMeshIndicator();
-      }
-    } catch(e) {}
-  }
+  meshNodesNearby++;
+  updateMeshIndicator();
   getRelayStore().forEach(p => { if (p.ttl > 0) nativeBroadcast(p); }); 
 };
 
@@ -891,16 +886,10 @@ function updateMeshIndicator() {
   }
 }
 
+// ✅ FIXED: No reset of meshNodesNearby
 function meshTick() {
   const online = peer && !peer.destroyed && !peer.disconnected && peer.open;
   const meshMode = localStorage.getItem('nexus_mesh_mode') === 'true';
-  
-  if (NB) {
-    try {
-      const actualCount = NB.meshNodeCount();
-      meshNodesNearby = actualCount;
-    } catch(e) {}
-  }
   
   if (meshMode && NB && !meshKeyBroadcasted && myPubJwk) {
     broadcastMeshKeyToAll();
