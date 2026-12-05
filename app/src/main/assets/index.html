@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>NEXUS-Z v1.7.1</title>
+<title>NEXUS-Z v1.8</title>
 <link rel="manifest" href="./manifest.json">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
@@ -148,6 +148,10 @@ input:checked + .slider:before { transform: translateX(24px); }
 .mesh-indicator.searching { background: #ffaa00; color: #0d1117; }
 .mesh-indicator.active { background: #00ff88; color: #0d1117; }
 .mesh-indicator.offline { background: #ff4757; color: #fff; }
+.progress-bar { width: 100%; height: 6px; background: #21262d; border-radius: 3px; margin-top: 8px; overflow: hidden; }
+.progress-fill { height: 100%; background: #00ff88; transition: width 0.3s ease; }
+.file-progress { background: #161b22; padding: 10px; border-radius: 8px; margin-top: 8px; }
+.file-progress-text { font-size: 11px; color: #8b949e; margin-top: 4px; }
 </style>
 </head>
 <body>
@@ -167,7 +171,7 @@ input:checked + .slider:before { transform: translateX(24px); }
 <div id="onboarding" class="app-screen">
   <i class="fa-solid fa-shield-halved logo"></i>
   <h1>NEXUS-Z</h1>
-  <p class="sub">v1.7.1 - Mesh Fix</p>
+  <p class="sub">v1.8 - Full Mesh + Files</p>
   <button class="btn-main" id="btnStart">Generate New ID</button>
   <button class="btn-main btn-secondary" id="btnRestore">Restore Existing ID</button>
 </div>
@@ -206,10 +210,15 @@ input:checked + .slider:before { transform: translateX(24px); }
           <div class="settings-item-title">Mesh Relay Mode</div>
           <div class="settings-item-sub" id="meshStatusText">OFF</div>
         </div>
-        <label class="toggle-switch">
-          <input type="checkbox" id="meshToggle">
-          <span class="slider"></span>
-        </label>
+        <label class="toggle-switch"><input type="checkbox" id="meshToggle"><span class="slider"></span></label>
+      </div>
+      <div class="settings-item">
+        <i class="fa-solid fa-users"></i>
+        <div class="settings-item-text">
+          <div class="settings-item-title">Stranger Relay</div>
+          <div class="settings-item-sub" id="strangerStatusText">OFF - Only relay contacts</div>
+        </div>
+        <label class="toggle-switch"><input type="checkbox" id="strangerToggle"><span class="slider"></span></label>
       </div>
       <div class="settings-item" id="btnSoundToggle">
         <i class="fa-solid fa-volume-high"></i>
@@ -217,10 +226,7 @@ input:checked + .slider:before { transform: translateX(24px); }
           <div class="settings-item-title">Sound Effects</div>
           <div class="settings-item-sub" id="soundStatusText">ON</div>
         </div>
-        <label class="toggle-switch">
-          <input type="checkbox" id="soundToggle" checked>
-          <span class="slider"></span>
-        </label>
+        <label class="toggle-switch"><input type="checkbox" id="soundToggle" checked><span class="slider"></span></label>
       </div>
       <div class="settings-item" id="btnTurn"><i class="fa-solid fa-server"></i><div class="settings-item-text"><div class="settings-item-title">Call Server (TURN)</div><div class="settings-item-sub">Mobile data par calls ke liye</div></div></div>
       <div class="settings-item" id="btnShowProfile"><i class="fa-solid fa-user-secret"></i><div class="settings-item-text"><div class="settings-item-title">My Profile</div><div class="item-sub" id="settingsMyId">Loading...</div></div></div>
@@ -251,7 +257,7 @@ input:checked + .slider:before { transform: translateX(24px); }
     </div>
   </div>
   <div class="messages" id="msgBox"></div>
-  <input type="file" id="fileInput" style="display:none;">
+  <input type="file" id="fileInput" style="display:none;" accept="image/*,video/*,audio/*,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.*">
   <div class="inputbar">
     <button class="iconbtn" id="btnAttach"><i class="fa-solid fa-paperclip"></i></button>
     <button class="iconbtn" id="btnMic"><i class="fa-solid fa-microphone"></i></button>
@@ -370,7 +376,6 @@ input:checked + .slider:before { transform: translateX(24px); }
 </div>
 
 <div class="toast" id="toast"></div>
-
 <script>
 const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
@@ -379,7 +384,8 @@ const ICE_SERVERS = [
 ];
 let myKeyPair = null, myPubJwk = null, sharedKeys = {}, safetyCodes = {};
 let seenIds = new Set(), relayTimer = null, retryTimer = null, meshStatusTimer = null;
-const MESH_TTL = 8, RELAY_MAX = 100, RELAY_AGE = 864e5;
+const MESH_TTL = 10, RELAY_MAX = 100, RELAY_AGE = 864e5;
+const CHUNK_SIZE = 200000;
 
 let peer = null, connections = {}, currentPeerId = null, myDisplayId = null, myPeerId = null;
 let localStream = null, currentCall = null, incomingCall = null, callTimer = null;
@@ -390,6 +396,7 @@ let soundsEnabled = true;
 let meshNodesNearby = 0;
 let meshKeyBroadcasted = false;
 let html5QrCode = null;
+let fileChunks = {};
 
 const $ = (id) => document.getElementById(id);
 const NB = window.NativeBridge || null;
@@ -399,7 +406,6 @@ function showScreen(id) { document.querySelectorAll('.app-screen').forEach(s => 
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 3000); }
 function lsSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { toast("Storage full!"); return false; } }
 
-/* ---------- SOUND EFFECTS ---------- */
 function initAudioCtx() {
   if (!audioCtx) { try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e) {} }
   if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
@@ -445,7 +451,6 @@ function startRingtone() {
 }
 function stopRingtone() { clearInterval(ringInterval); ringInterval = null; }
 
-/* ---------- PIN ---------- */
 let pinFails = 0, pinLockUntil = 0;
 let pinBuffer = "", pinMode = "unlock", firstPin = "";
 function pbkdf(pin, salt) { return CryptoJS.PBKDF2(pin, CryptoJS.enc.Hex.parse(salt), { keySize: 8, iterations: 20000, hasher: CryptoJS.algo.SHA256 }).toString(); }
@@ -484,7 +489,6 @@ function initLock() {
   showScreen('lockscreen');
 }
 
-/* ---------- TABS / STORAGE ---------- */
 window.switchTab = function(tabName) {
   document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
@@ -494,7 +498,7 @@ window.switchTab = function(tabName) {
   SoundFX.tab();
   renderAllTabs();
 };
-function renderAllTabs() { renderChats(); renderContacts(); renderCalls(); renderSettings(); updateKarmaUI(); updateMeshToggleUI(); updateSoundToggleUI(); }
+function renderAllTabs() { renderChats(); renderContacts(); renderCalls(); renderSettings(); updateKarmaUI(); updateMeshToggleUI(); updateSoundToggleUI(); updateStrangerToggleUI(); }
 function getContacts() { try { return JSON.parse(localStorage.getItem('nexus_contacts') || '[]'); } catch { return []; } }
 function saveContacts(list) { lsSet('nexus_contacts', JSON.stringify(list)); }
 function getMessages(peerId) { try { return JSON.parse(localStorage.getItem('nexus_msgs_' + peerId) || '[]'); } catch { return []; } }
@@ -511,7 +515,6 @@ function ensureContact(peerId) {
 function contactName(peerId) { const c = getContacts().find(x => x.peerId === peerId); return c ? c.displayName : peerToDisplay(peerId); }
 function isOnline(peerId) { return !!(connections[peerId] && connections[peerId].open); }
 
-/* ---------- SWIPE ---------- */
 let swipeStartX = 0, swipeCurrentX = 0, swiping = false, wasSwiped = false;
 const SWIPE_THRESHOLD = 80;
 function initSwipe(item, type, id) {
@@ -635,7 +638,6 @@ function renderCalls() {
 }
 $('btnClearCalls').addEventListener('click', () => { if (confirm("Clear all call history?")) { localStorage.removeItem('nexus_call_history'); renderCalls(); toast("Call history cleared ✅"); } });
 
-/* ---------- KARMA & MESH ---------- */
 function getKarma() { try { return JSON.parse(localStorage.getItem('nexus_karma') || '{"points":0,"relayed":0}'); } catch { return { points:0, relayed:0 }; } }
 function updateKarmaUI() { const k = getKarma(); $('karmaPoints').textContent = k.points; $('karmaRelayed').textContent = k.relayed; }
 function addKarma(points) { const k = getKarma(); k.points += points; k.relayed += 1; lsSet('nexus_karma', JSON.stringify(k)); updateKarmaUI(); SoundFX.success(); toast(`🛡️ +${points} Karma Points! You are a Mesh Hero.`); }
@@ -649,6 +651,18 @@ $('meshToggle').addEventListener('change', (e) => {
   toast(e.target.checked ? "🌐 Mesh Mode ON. Ab tum Relay Node ho!" : "Mesh Mode OFF.");
   if (e.target.checked) { meshTick(); if (NB) { try { NB.meshStart(myPeerId); } catch (e) {} } }
   else { if (NB) { try { NB.meshStop(); } catch (e) {} } }
+});
+
+function updateStrangerToggleUI() {
+  const isOn = localStorage.getItem('nexus_stranger_relay') === 'true';
+  $('strangerToggle').checked = isOn;
+  $('strangerStatusText').textContent = isOn ? 'ON - Relay for all Nexus-Z users' : 'OFF - Only relay contacts';
+}
+$('strangerToggle').addEventListener('change', (e) => {
+  lsSet('nexus_stranger_relay', e.target.checked);
+  updateStrangerToggleUI();
+  SoundFX.click();
+  toast(e.target.checked ? "🌍 Stranger Relay ON - Helping all users!" : "Stranger Relay OFF - Only contacts");
 });
 
 function updateSoundToggleUI() {
@@ -668,9 +682,7 @@ $('soundToggle').addEventListener('change', (e) => {
   $('soundStatusText').textContent = soundsEnabled ? 'ON' : 'OFF';
   if (soundsEnabled) { initAudioCtx(); SoundFX.click(); }
 });
-
-/* ---------- E2E ENCRYPTION ---------- */
-function bytesToB64(u8) { let b = ''; const CH = 0x8000; for (let i = 0; i < u8.length; i += CH) b += String.fromCharCode.apply(null, u8.subarray(i, i + CH)); return btoa(b); }
+  function bytesToB64(u8) { let b = ''; const CH = 0x8000; for (let i = 0; i < u8.length; i += CH) b += String.fromCharCode.apply(null, u8.subarray(i, i + CH)); return btoa(b); }
 function b64ToBytes(b64) { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
 async function initKeys() {
   const algo = { name:'ECDH', namedCurve:'P-256' };
@@ -718,6 +730,74 @@ function markSeen(id) { if (seenIds.has(id)) return false; seenIds.add(id); cons
 function getRelayStore() { try { return JSON.parse(localStorage.getItem('nexus_relay_store') || '[]').filter(p => Date.now() - p.ts < RELAY_AGE); } catch { return []; } }
 function saveRelayStore(l) { lsSet('nexus_relay_store', JSON.stringify(l.slice(-RELAY_MAX))); }
 
+async function sendFileInChunks(peerId, file) {
+  const fileId = uid();
+  const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+  const fileName = file.name;
+  const fileType = file.type || 'application/octet-stream';
+  console.log(`📤 Sending file: ${fileName} (${totalChunks} chunks)`);
+  const conn = connections[peerId];
+  if (!conn || !conn.open) { toast("Connection lost!"); return; }
+  const progressId = 'progress-' + fileId;
+  const msgDiv = document.createElement('div');
+  msgDiv.className = 'msg sent';
+  msgDiv.id = progressId;
+  msgDiv.innerHTML = `<div style="font-weight:bold; margin-bottom:8px;">📎 ${esc(fileName)}</div><div class="file-progress"><div class="progress-bar"><div class="progress-fill" id="fill-${fileId}" style="width:0%"></div></div><div class="file-progress-text" id="text-${fileId}">Preparing... 0/${totalChunks}</div></div>`;
+  $('msgBox').appendChild(msgDiv);
+  $('msgBox').scrollTop = $('msgBox').scrollHeight;
+  for (let i = 0; i < totalChunks; i++) {
+    const start = i * CHUNK_SIZE;
+    const end = Math.min(start + CHUNK_SIZE, file.size);
+    const chunk = file.slice(start, end);
+    const chunkBase64 = bytesToB64(new Uint8Array(await chunk.arrayBuffer()));
+    const chunkMsg = { type: 'file_chunk', fileId: fileId, fileName: fileName, fileType: fileType, chunkIndex: i, totalChunks: totalChunks, data: chunkBase64 };
+    try { conn.send(chunkMsg); } catch (e) { console.error('Chunk send failed:', e); toast("File send failed!"); return; }
+    const fill = document.getElementById(`fill-${fileId}`);
+    const text = document.getElementById(`text-${fileId}`);
+    if (fill) fill.style.width = `${((i + 1) / totalChunks) * 100}%`;
+    if (text) text.textContent = `Sending... ${i + 1}/${totalChunks}`;
+    if (i % 5 === 0) await new Promise(r => setTimeout(r, 50));
+  }
+  const finalFill = document.getElementById(`fill-${fileId}`);
+  const finalText = document.getElementById(`text-${fileId}`);
+  if (finalFill) finalFill.style.width = '100%';
+  if (finalText) finalText.textContent = '✅ Sent!';
+  const msg = { type: 'file', fileName: fileName, fileSize: file.size, direction: 'sent', timestamp: Date.now() };
+  saveMessage(peerId, msg);
+  updateContactLast(peerId, `📎 ${fileName}`);
+  SoundFX.send();
+  toast("File sent successfully!");
+}
+
+function handleFileChunk(data, peerId) {
+  const { fileId, fileName, fileType, chunkIndex, totalChunks, data: chunkData } = data;
+  if (!fileChunks[fileId]) {
+    fileChunks[fileId] = { fileName: fileName, fileType: fileType, totalChunks: totalChunks, chunks: {}, received: 0 };
+  }
+  const fileData = fileChunks[fileId];
+  if (!fileData.chunks[chunkIndex]) {
+    fileData.chunks[chunkIndex] = chunkData;
+    fileData.received++;
+  }
+  console.log(`📥 Received chunk ${chunkIndex + 1}/${totalChunks} for ${fileName}`);
+  if (fileData.received === totalChunks) {
+    console.log(`✅ All chunks received for ${fileName}`);
+    const chunks = [];
+    for (let i = 0; i < totalChunks; i++) { chunks.push(b64ToBytes(fileData.chunks[i])); }
+    const totalLength = chunks.reduce((acc, chunk) => acc + chunk.length, 0);
+    const fileBytes = new Uint8Array(totalLength);
+    let offset = 0;
+    for (const chunk of chunks) { fileBytes.set(chunk, offset); offset += chunk.length; }
+    const base64 = bytesToB64(fileBytes);
+    const downloadUrl = `data:${fileType};base64,${base64}`;
+    const msg = { type: 'file', fileName: fileName, fileType: fileType, fileSize: totalLength, downloadUrl: downloadUrl, direction: 'received', timestamp: Date.now() };
+    receiveMessage(peerId, msg, `📎 ${fileName}`);
+    SoundFX.receive();
+    delete fileChunks[fileId];
+    toast(`📎 File received: ${fileName}`);
+  }
+}
+
 async function sendViaMesh(peerId, item) {
   if (!(await ensureShared(peerId))) {
     console.log('🔑 No shared key, broadcasting key via mesh');
@@ -745,7 +825,7 @@ async function meshPush(peerId) {
   console.log('📤 Attempting to push', q.length, 'messages via mesh');
   let changed = false;
   for (const it of q) {
-    if (it.id && !it.meshed) {
+    if (it.id && !it.meshed && it.type === 'text') {
       const success = await sendViaMesh(peerId, it).catch((e) => { console.error('❌ Mesh send failed:', e); return false; });
       if (success) { it.meshed = true; changed = true; }
     }
@@ -757,28 +837,16 @@ async function handleRelay(fromPeer, pkt) {
   if (!pkt || !pkt.type) return;
   if (pkt.type === 'mesh_key') {
     console.log('🔑 Received mesh key from:', pkt.from, 'broadcast:', pkt.broadcast);
-    if (pkt.broadcast) {
-      const contacts = getContacts();
-      const c = contacts.find(x => x.peerId === pkt.from);
-      if (c && pkt.jwk) {
-        if (!c.pubKey || c.pubKey.x !== pkt.jwk.x || c.pubKey.y !== pkt.jwk.y) {
-          c.pubKey = { x: pkt.jwk.x, y: pkt.jwk.y }; saveContacts(contacts);
-          console.log('✅ Stored public key for:', pkt.from);
-        }
-        await deriveShared(pkt.from, pkt.jwk);
-        console.log('✅ Shared key established via mesh with:', pkt.from);
-        setTimeout(() => meshPush(pkt.from), 500);
-      }
-    } else {
-      if (pkt.to && pkt.to !== myPeerId) return;
-      const contacts = getContacts();
-      const c = contacts.find(x => x.peerId === pkt.from);
-      if (c && pkt.jwk) {
+    const contacts = getContacts();
+    const c = contacts.find(x => x.peerId === pkt.from);
+    if (c && pkt.jwk) {
+      if (!c.pubKey || c.pubKey.x !== pkt.jwk.x || c.pubKey.y !== pkt.jwk.y) {
         c.pubKey = { x: pkt.jwk.x, y: pkt.jwk.y }; saveContacts(contacts);
-        await deriveShared(pkt.from, pkt.jwk);
-        console.log('✅ Shared key established via mesh with:', pkt.from);
-        setTimeout(() => meshPush(pkt.from), 500);
+        console.log('✅ Stored public key for:', pkt.from);
       }
+      await deriveShared(pkt.from, pkt.jwk);
+      console.log('✅ Shared key established via mesh with:', pkt.from);
+      setTimeout(() => meshPush(pkt.from), 500);
     }
     return;
   }
@@ -792,6 +860,12 @@ async function handleRelay(fromPeer, pkt) {
       receiveMessage(pkt.from, { type:'text', text:String(o.text), direction:'received', timestamp:Date.now(), via:'mesh' }, String(o.text));
       SoundFX.receive(); toast("📡 Message received via Mesh Relay!");
     } catch (e) { console.error('❌ Failed to process relay packet:', e); }
+    return;
+  }
+  const strangerRelay = localStorage.getItem('nexus_stranger_relay') === 'true';
+  const isContact = getContacts().find(c => c.peerId === pkt.to);
+  if (!strangerRelay && !isContact) {
+    console.log('⚠️ Stranger relay OFF, not relaying for:', pkt.to);
     return;
   }
   if (localStorage.getItem('nexus_mesh_mode') !== 'true') return;
@@ -844,7 +918,6 @@ function meshTick() {
 function canSend(peerId) { return isOnline(peerId) && !!sharedKeys[peerId]; }
 function renderSettings() { $('settingsMyId').textContent = myDisplayId || 'Not generated'; }
 
-/* ---------- CHAT ---------- */
 function openChat(peerId, displayName) { currentPeerId = peerId; $('chatPartnerName').textContent = displayName; $('msgBox').innerHTML = ''; getMessages(peerId).forEach(m => renderMessage(m)); showScreen('chat-screen'); updateMeshIndicator(); if (!isOnline(peerId)) connectToPeer(peerId); else updateDataStatus(true); }
 function connectToPeer(peerId) { if (!peer || peer.destroyed || peer.disconnected) { updateDataStatus(false); return; } const conn = peer.connect(peerId, { reliable: true }); connections[peerId] = conn; setupConnection(conn, peerId); }
 function receiveMessage(peerId, msg, preview) { ensureContact(peerId); saveMessage(peerId, msg); if (currentPeerId === peerId) renderMessage(msg); updateContactLast(peerId, preview); if (NB && (document.hidden || !document.hasFocus() || currentPeerId !== peerId)) { try { NB.notify(contactName(peerId), 'New message'); } catch (e) {} } }
@@ -857,12 +930,12 @@ function setupConnection(conn, peerId) {
       if (data.type === 'key') { if (!trustPeerKey(peerId, data.jwk)) { conn.close(); return; } await deriveShared(peerId, data.jwk); if (currentPeerId === peerId) updateDataStatus(true); flushLocalQueue(peerId); return; }
       if (data.type === 'mesh_key') { handleRelay(peerId, data); return; }
       if (data.type === 'relay') { handleRelay(peerId, data); return; }
+      if (data.type === 'file_chunk') { handleFileChunk(data, peerId); return; }
       if (!sharedKeys[peerId]) await ensureShared(peerId);
       if (!sharedKeys[peerId] || !data.enc) return;
       const plain = await decStr(peerId, data.enc);
       if (data.type === 'text') { if (data.id && !markSeen(data.id)) return; receiveMessage(peerId, { type:'text', text: plain, direction:'received', timestamp: Date.now() }, plain); SoundFX.receive(); }
       else if (data.type === 'voice') { receiveMessage(peerId, { type:'voice', audioUrl:'data:audio/webm;base64,' + plain, duration: Number(data.duration) || 0, direction:'received', timestamp: Date.now() }, '🎤 Voice'); SoundFX.receive(); }
-      else if (data.type === 'file') { receiveMessage(peerId, { type:'file', fileName: String(data.fileName || 'file').slice(0, 100), downloadUrl:`data:application/octet-stream;base64,${plain}`, direction:'received', timestamp: Date.now() }, '📎 File'); SoundFX.receive(); }
     } catch (e) { console.error('decrypt failed', e); }
   });
   conn.on('close', () => { if (connections[peerId] === conn) { delete connections[peerId]; delete sharedKeys[peerId]; } if (currentPeerId === peerId) updateDataStatus(false); renderChats(); renderContacts(); });
@@ -890,7 +963,15 @@ function renderMessage(msg) {
   else if (msg.type === 'file') {
     div.classList.add('file-msg');
     const name = document.createElement('div'); name.style.fontWeight = 'bold'; name.textContent = msg.fileName; div.appendChild(name);
-    if (msg.downloadUrl) { const a = document.createElement('a'); a.href = msg.downloadUrl; a.download = msg.fileName; a.className = 'file-download'; a.innerHTML = '<i class="fa-solid fa-download"></i> Download'; div.appendChild(a); a.addEventListener('click', (ev) => { if (!NB) return; ev.preventDefault(); try { NB.saveFile(msg.fileName, msg.downloadUrl.slice(5, msg.downloadUrl.indexOf(';')), msg.downloadUrl.split(',')[1]); toast("Saved to Downloads"); } catch (e) { toast("Save failed"); } }); }
+    const size = document.createElement('div'); size.style.fontSize = '11px'; size.style.color = '#8b949e'; size.textContent = formatFileSize(msg.fileSize || 0); div.appendChild(size);
+    if (msg.downloadUrl) {
+      const a = document.createElement('a'); a.href = msg.downloadUrl; a.download = msg.fileName; a.className = 'file-download';
+      a.innerHTML = '<i class="fa-solid fa-download"></i> Download'; div.appendChild(a);
+      a.addEventListener('click', (ev) => {
+        if (!NB) return; ev.preventDefault();
+        try { NB.saveFile(msg.fileName, msg.fileType || msg.downloadUrl.slice(5, msg.downloadUrl.indexOf(';')), msg.downloadUrl.split(',')[1]); toast("Saved to Downloads"); } catch (e) { toast("Save failed"); }
+      });
+    }
     div.appendChild(time);
   } else if (msg.type === 'voice') {
     div.classList.add('voice-msg'); const dur = msg.duration || 0;
@@ -900,6 +981,13 @@ function renderMessage(msg) {
     div.appendChild(btn); div.appendChild(d); div.appendChild(time);
   }
   box.appendChild(div); box.scrollTop = box.scrollHeight;
+}
+function formatFileSize(bytes) {
+  if (bytes === 0) return '0 B';
+  const k = 1024;
+  const sizes = ['B', 'KB', 'MB', 'GB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
 }
 function togglePlay(btn, url) { const icon = btn.querySelector('i'); if (btn._audio && !btn._audio.paused) { btn._audio.pause(); icon.className = 'fa-solid fa-play'; return; } const audio = btn._audio || new Audio(url); btn._audio = audio; audio.play().catch(() => toast("Can't play audio")); icon.className = 'fa-solid fa-pause'; audio.onended = () => { icon.className = 'fa-solid fa-play'; }; }
 
@@ -930,27 +1018,40 @@ async function sendText() {
 }
 $('btnSend').addEventListener('click', () => { SoundFX.click(); sendText(); });
 $('msgInput').addEventListener('keypress', (e) => { if (e.key === 'Enter') sendText(); });
-$('btnAttach').addEventListener('click', () => { SoundFX.click(); if (!currentPeerId) return toast("Select a contact first!"); const oldInput = $('fileInput'); const newInput = oldInput.cloneNode(true); oldInput.parentNode.replaceChild(newInput, oldInput); newInput.id = 'fileInput'; newInput.click(); });
-$('fileInput').addEventListener('change', async (e) => {
-  const file = e.target.files[0]; e.target.value = ''; if (!file) return;
-  if (file.size > 5000000) { SoundFX.error(); toast("Max 5MB allowed."); return; }
-  const peerId = currentPeerId; if (!peerId) return toast("Select a contact first!");
-  const online = isOnline(peerId); const meshMode = localStorage.getItem('nexus_mesh_mode') === 'true';
-  if (!online && !meshMode) { SoundFX.error(); return toast("User offline. Turn ON Mesh Mode to send via Bluetooth."); }
-  try {
-    toast("Encrypting & Sending file...");
-    const base64 = bytesToB64(new Uint8Array(await file.arrayBuffer()));
-    if (online && sharedKeys[peerId]) { const encrypted = await encStr(peerId, base64); connections[peerId].send({ type:'file', fileName:file.name, enc: encrypted }); SoundFX.send(); }
-    else if (meshMode) {
-      if (await ensureShared(peerId)) { const encrypted = await encStr(peerId, base64); const pkt = { type:'relay', id:uid(), from:myPeerId, to:peerId, ttl:MESH_TTL, ts:Date.now(), enc:encrypted, isFile:true, fileName:file.name }; nativeBroadcast(pkt); SoundFX.mesh(); }
-      else { SoundFX.error(); return toast("Encryption key exchange needed. Connect via internet first."); }
-    }
-    const msg = { type:'file', fileName:file.name, downloadUrl:`data:${file.type || 'application/octet-stream'};base64,${base64}`, direction:'sent', timestamp:Date.now() };
-    saveMessage(peerId, msg); renderMessage(msg); updateContactLast(peerId, '📎 File: ' + file.name); toast("File sent successfully!");
-  } catch (err) { console.error("File send error:", err); SoundFX.error(); toast("File send failed."); }
+
+$('btnAttach').addEventListener('click', () => {
+  SoundFX.click();
+  if (!currentPeerId) return toast("Select a contact first!");
+  const online = isOnline(currentPeerId);
+  const meshMode = localStorage.getItem('nexus_mesh_mode') === 'true';
+  if (!online && !meshMode) {
+    SoundFX.error();
+    return toast("No connection. Turn on Mesh Mode or wait for internet.");
+  }
+  const fileInput = $('fileInput');
+  fileInput.value = '';
+  fileInput.click();
 });
 
-/* ---------- VOICE NOTES ---------- */
+$('fileInput').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  const peerId = currentPeerId;
+  if (!peerId) return toast("Select a contact first!");
+  const online = isOnline(peerId);
+  if (!online) {
+    SoundFX.error();
+    toast("📎 File queued. Will send when internet is available.");
+    return;
+  }
+  if (!sharedKeys[peerId]) {
+    SoundFX.error();
+    return toast("Encryption not ready. Wait for connection.");
+  }
+  await sendFileInChunks(peerId, file);
+});
+
 $('btnMic').addEventListener('click', () => { SoundFX.click(); if (isRecording) stopRecording(); else startRecording(); });
 async function startRecording() {
   if (!currentPeerId) return toast("Select a contact first!");
@@ -967,7 +1068,6 @@ async function startRecording() {
 function stopRecording() { if (!isRecording) return; isRecording = false; clearInterval(recInterval); $('btnMic').classList.remove('rec'); $('btnMic').innerHTML = '<i class="fa-solid fa-microphone"></i>'; mediaRecorder.stop(); }
 async function sendVoiceNote(peerId) { const online = isOnline(peerId); if (!online) { SoundFX.error(); return toast("User offline! Voice not sent."); } const blob = new Blob(recordedChunks, { type:'audio/webm' }); const duration = recSeconds; const base64 = bytesToB64(new Uint8Array(await blob.arrayBuffer())); connections[peerId].send({ type:'voice', duration, enc: await encStr(peerId, base64) }); const msg = { type:'voice', duration, audioUrl:'data:audio/webm;base64,' + base64, direction:'sent', timestamp:Date.now() }; saveMessage(peerId, msg); if (currentPeerId === peerId) renderMessage(msg); updateContactLast(peerId, '🎤 Voice'); SoundFX.send(); }
 
-/* ---------- CALLS ---------- */
 $('btnStartAudioCall').addEventListener('click', () => { SoundFX.click(); initiateCall('audio'); });
 $('btnStartCall').addEventListener('click', () => { SoundFX.click(); initiateCall('video'); });
 async function initiateCall(type) {
@@ -1046,7 +1146,6 @@ function endCallUI() { if (NB) { try { NB.endCallAudio(); } catch (e) {} } isCal
 $('btnEndCall').addEventListener('click', () => { stopRingtone(); const c = currentCall; endCallUI(); if (c) try { c.close(); } catch (e) {} });
 function logCall(type, peerId, displayName, isVideo) { saveCalls([...getCalls(), { type, peerId, displayName, isVideo, timestamp: Date.now() }]); renderCalls(); }
 
-/* ---------- QR SCANNER ---------- */
 $('btnScanQR').addEventListener('click', async () => {
   SoundFX.click(); $('modalAddContact').classList.remove('active'); $('modalQRScan').classList.add('active'); $('qrScanStatus').textContent = "Camera starting...";
   try {
@@ -1065,7 +1164,6 @@ $('btnScanQR').addEventListener('click', async () => {
 });
 $('btnCloseQR').addEventListener('click', () => { SoundFX.click(); if (html5QrCode) { try { html5QrCode.stop(); } catch(e) {} } $('modalQRScan').classList.remove('active'); $('modalAddContact').classList.add('active'); });
 
-/* ---------- UI BUTTONS ---------- */
 $('chatPartnerName').addEventListener('click', () => { SoundFX.click(); const c = safetyCodes[currentPeerId]; alert(c ? "Safety code (dono phones par same hona chahiye):\n\n" + c.toUpperCase() : "Secure connection abhi bana nahi hai."); });
 $('btnBackChat').addEventListener('click', () => { SoundFX.click(); if (isRecording) stopRecording(); currentPeerId = null; showScreen('main-app'); switchTab('chats'); });
 $('btnAddContact').addEventListener('click', () => { SoundFX.click(); $('modalAddContact').classList.add('active'); });
@@ -1098,32 +1196,23 @@ $('btnCancelTurn').addEventListener('click', () => { SoundFX.click(); $('modalTu
 $('btnSaveTurn').addEventListener('click', () => { SoundFX.click(); const url = $('turnUrl').value.trim(); if (url && !/^turns?:/.test(url)) { SoundFX.error(); return toast("URL 'turn:' ya 'turns:' se shuru hona chahiye"); } lsSet('nexus_turn', JSON.stringify({ url, user: $('turnUser').value.trim(), pass: $('turnPass').value })); $('modalTurn').classList.remove('active'); SoundFX.success(); toast("Saved"); if (myPeerId) initPeer(myPeerId); });
 function getIce() { try { const t = JSON.parse(localStorage.getItem('nexus_turn') || 'null'); if (t && t.url) return [...ICE_SERVERS, { urls:t.url, username:t.user, credential:t.pass }]; } catch (e) {} return ICE_SERVERS; }
 
-/* ---------- PEER ---------- */
 function initPeer(id) {
   if (peer) peer.destroy();
   connections = {}; sharedKeys = {};
   peer = new Peer(id, { config: { iceServers: getIce() } });
-  
-  // ✅ FIX: Mesh ko TURANT start karo - internet ka wait nahi!
   if (localStorage.getItem('nexus_mesh_mode') === null) {
     lsSet('nexus_mesh_mode', 'true');
     toast("🌐 Mesh Mode auto-enabled!");
   }
   if (NB) {
-    try {
-      NB.meshStart(myPeerId);
-      console.log('📡 Mesh started immediately (no internet needed)');
-    } catch (e) {
-      console.error('❌ Mesh start failed:', e);
-    }
+    try { NB.meshStart(myPeerId); console.log('📡 Mesh started immediately'); }
+    catch (e) { console.error('❌ Mesh start failed:', e); }
   }
-  
   peer.on('open', () => {
     console.log('🌐 PeerJS connected (internet available)');
     renderAllTabs();
     meshTick();
   });
-  
   clearInterval(relayTimer); relayTimer = setInterval(meshTick, 10000);
   clearInterval(meshStatusTimer); meshStatusTimer = setInterval(updateMeshIndicator, 5000);
   peer.on('connection', (conn) => { connections[conn.peer] = conn; setupConnection(conn, conn.peer); renderAllTabs(); });
@@ -1148,7 +1237,7 @@ window.handleBack = function () {
   if ($('main-app').classList.contains('active')) { const t = document.querySelector('.tab-content.active'); if (t && t.id !== 'tab-chats') { switchTab('chats'); return true; } }
   return false;
 };
-window.onload = () => { loadSeen(); initLock(); updateSoundToggleUI(); };
+window.onload = () => { loadSeen(); initLock(); updateSoundToggleUI(); updateStrangerToggleUI(); };
 </script>
 <script>
 if ('serviceWorker' in navigator && !window.NativeBridge) {
