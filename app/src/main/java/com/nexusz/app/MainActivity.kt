@@ -65,8 +65,30 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
     }
 
-    private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        pendingMeshId?.let { startMesh(it) }
+    // Permission launcher - mesh start hoga ONLY after permissions granted
+    private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
+        Log.d("MainActivity", "Permission results: $permissions")
+        
+        // Check if critical permissions are granted
+        val hasBluetooth = if (Build.VERSION.SDK_INT >= 31) {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        }
+        
+        val hasLocation = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                         ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        
+        if (hasBluetooth && hasLocation) {
+            Log.d("MainActivity", "✅ All critical permissions granted, starting mesh")
+            pendingMeshId?.let { startMesh(it) }
+        } else {
+            Log.w("MainActivity", "❌ Critical permissions missing, mesh will not start")
+            runOnUiThread {
+                Toast.makeText(this, "⚠️ Bluetooth/Location permission needed for Mesh", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -116,22 +138,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 }
             }
 
-            override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult): Boolean {
-                AlertDialog.Builder(this@MainActivity).setMessage(message)
-                    .setPositiveButton("OK") { _, _ -> result.confirm() }
-                    .setOnCancelListener { result.confirm() }.show()
-                return true
-            }
-
-            override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult): Boolean {
-                AlertDialog.Builder(this@MainActivity).setMessage(message)
-                    .setPositiveButton("OK") { _, _ -> result.confirm() }
-                    .setNegativeButton("Cancel") { _, _ -> result.cancel() }
-                    .setOnCancelListener { result.cancel() }.show()
-                return true
-            }
-
-            // ✅ FILE PICKER FIX
             override fun onShowFileChooser(
                 webView: WebView?,
                 filePathCallback: ValueCallback<Array<Uri>>?,
@@ -154,6 +160,21 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 }
                 return true
             }
+
+            override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult): Boolean {
+                AlertDialog.Builder(this@MainActivity).setMessage(message)
+                    .setPositiveButton("OK") { _, _ -> result.confirm() }
+                    .setOnCancelListener { result.confirm() }.show()
+                return true
+            }
+
+            override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult): Boolean {
+                AlertDialog.Builder(this@MainActivity).setMessage(message)
+                    .setPositiveButton("OK") { _, _ -> result.confirm() }
+                    .setNegativeButton("Cancel") { _, _ -> result.cancel() }
+                    .setOnCancelListener { result.cancel() }.show()
+                return true
+            }
         }
 
         web.addJavascriptInterface(Bridge(), "NativeBridge")
@@ -166,25 +187,58 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             }
         })
 
+        // Request permissions FIRST, then load WebView
         requestRuntimePermissions()
         ContextCompat.startForegroundService(this, Intent(this, KeepAliveService::class.java))
         web.loadUrl("https://$host/assets/index.html")
     }
 
     private fun requestRuntimePermissions() {
-        val p = mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+        val p = mutableListOf(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.CAMERA,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        )
         if (Build.VERSION.SDK_INT >= 31) {
-            p += listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT)
-        } else {
-            p += Manifest.permission.ACCESS_FINE_LOCATION
+            p += listOf(
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_ADVERTISE,
+                Manifest.permission.BLUETOOTH_CONNECT
+            )
         }
         if (Build.VERSION.SDK_INT >= 33) {
-            p += listOf(Manifest.permission.NEARBY_WIFI_DEVICES, Manifest.permission.POST_NOTIFICATIONS)
+            p += listOf(
+                Manifest.permission.NEARBY_WIFI_DEVICES,
+                Manifest.permission.POST_NOTIFICATIONS
+            )
         }
         p += Manifest.permission.MODIFY_AUDIO_SETTINGS
 
         val need = p.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
-        if (need.isNotEmpty()) permLauncher.launch(need.toTypedArray())
+        Log.d("MainActivity", "Permissions needed: $need")
+        
+        if (need.isNotEmpty()) {
+            permLauncher.launch(need.toTypedArray())
+        } else {
+            Log.d("MainActivity", "✅ All permissions already granted")
+            // If permissions already granted, mesh will start when JavaScript calls meshStart
+        }
+    }
+
+    // Check if all critical permissions are granted
+    private fun hasCriticalPermissions(): Boolean {
+        val hasBluetooth = if (Build.VERSION.SDK_INT >= 31) {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        }
+        
+        val hasLocation = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                         ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        
+        return hasBluetooth && hasLocation
     }
 
     private fun requestAudioFocus() {
@@ -277,31 +331,60 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     private fun startMesh(id: String) {
+        // CRITICAL: Check permissions before starting mesh
+        if (!hasCriticalPermissions()) {
+            Log.e("MainActivity", "❌ Cannot start mesh - permissions not granted")
+            runOnUiThread {
+                Toast.makeText(this, "⚠️ Bluetooth/Location permission needed for Mesh. Please grant in Settings.", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        
         try {
-            Log.d("MainActivity", "Starting Mesh with ID: $id")
+            Log.d("MainActivity", "🔧 Starting Mesh with ID: $id")
             if (mesh == null) {
                 mesh = MeshManager(this,
                     onPacket = { json ->
-                        Log.d("MainActivity", "Received mesh packet")
+                        Log.d("MainActivity", "📥 Received mesh packet")
                         web.post { web.evaluateJavascript("window.onNativeMesh && window.onNativeMesh(${JSONObject.quote(json)})", null) }
                     },
                     onPeer = {
-                        Log.d("MainActivity", "New mesh peer discovered")
+                        Log.d("MainActivity", "👥 New mesh peer discovered")
                         web.post { web.evaluateJavascript("window.onNativePeer && window.onNativePeer()", null) }
                     })
             }
             mesh?.start(id)
-            Log.d("MainActivity", "Mesh started")
-            runOnUiThread { Toast.makeText(this, "Mesh Active", Toast.LENGTH_SHORT).show() }
-        } catch (e: Exception) { Log.e("MainActivity", "Mesh start failed", e) }
+            Log.d("MainActivity", "✅ Mesh started successfully")
+            runOnUiThread { Toast.makeText(this, "🌐 Mesh Active", Toast.LENGTH_SHORT).show() }
+        } catch (e: Exception) { 
+            Log.e("MainActivity", "❌ Mesh start failed", e)
+            runOnUiThread { Toast.makeText(this, "Mesh failed: ${e.message}", Toast.LENGTH_LONG).show() }
+        }
     }
 
     inner class Bridge {
-        @JavascriptInterface fun meshStart(id: String) { pendingMeshId = id; runOnUiThread { startMesh(id) } }
-        @JavascriptInterface fun meshBroadcast(json: String): Int = try { mesh?.broadcast(json) ?: 0 } catch (e: Exception) { 0 }
-        @JavascriptInterface fun meshStop() { runOnUiThread { mesh?.stop() } }
+        @JavascriptInterface 
+        fun meshStart(id: String) { 
+            pendingMeshId = id
+            Log.d("MainActivity", "JavaScript requested mesh start for: $id")
+            
+            // Only start mesh if permissions are already granted
+            if (hasCriticalPermissions()) {
+                runOnUiThread { startMesh(id) }
+            } else {
+                Log.w("MainActivity", "⏳ Waiting for permissions before starting mesh")
+                // Permissions will trigger mesh start in permLauncher callback
+            }
+        }
+        
+        @JavascriptInterface 
+        fun meshBroadcast(json: String): Int = try { mesh?.broadcast(json) ?: 0 } catch (e: Exception) { 0 }
+        
+        @JavascriptInterface 
+        fun meshStop() { runOnUiThread { mesh?.stop() } }
 
-        @JavascriptInterface fun notify(title: String, text: String) {
+        @JavascriptInterface 
+        fun notify(title: String, text: String) {
             try {
                 if (Build.VERSION.SDK_INT >= 33 &&
                     ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
@@ -314,7 +397,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             } catch (e: Exception) {}
         }
 
-        @JavascriptInterface fun saveFile(name: String, mime: String, b64: String) {
+        @JavascriptInterface 
+        fun saveFile(name: String, mime: String, b64: String) {
             try {
                 val safe = name.replace(Regex("[/:*?\"<>|]"), "_").ifBlank { "file" }
                 val v = ContentValues().apply {
@@ -329,9 +413,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             }
         }
 
-        @JavascriptInterface fun startCallAudio() { runOnUiThread { try { setCallAudioMode(false) } catch (e: Exception) {} } }
-        @JavascriptInterface fun endCallAudio() { runOnUiThread { try { resetCallAudioMode() } catch (e: Exception) {} } }
-        @JavascriptInterface fun toggleSpeaker(speakerOn: Boolean) {
+        @JavascriptInterface 
+        fun startCallAudio() { runOnUiThread { try { setCallAudioMode(false) } catch (e: Exception) {} } }
+        
+        @JavascriptInterface 
+        fun endCallAudio() { runOnUiThread { try { resetCallAudioMode() } catch (e: Exception) {} } }
+        
+        @JavascriptInterface 
+        fun toggleSpeaker(speakerOn: Boolean) {
             runOnUiThread {
                 try {
                     if (isCallActive) {
@@ -342,7 +431,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 } catch (e: Exception) {}
             }
         }
-        @JavascriptInterface fun isSpeakerOn(): Boolean = isSpeakerOn
+        
+        @JavascriptInterface 
+        fun isSpeakerOn(): Boolean = isSpeakerOn
     }
 
     override fun onDestroy() {
