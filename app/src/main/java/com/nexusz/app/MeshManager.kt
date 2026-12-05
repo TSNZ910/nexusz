@@ -36,7 +36,6 @@ class MeshManager(
     private val connCb = object : ConnectionLifecycleCallback() {
         override fun onConnectionInitiated(id: String, info: ConnectionInfo) {
             Log.d("MeshManager", "🤝 Connection initiated with: $id (${info.endpointName})")
-            // Always accept incoming connection requests
             client.acceptConnection(id, payloadCb)
         }
 
@@ -46,7 +45,7 @@ class MeshManager(
             
             if (r.status.isSuccess) {
                 endpoints.add(id)
-                Log.d("MeshManager", "✅ Successfully connected to: $id")
+                Log.d("MeshManager", "✅ Successfully connected to: $id. Total endpoints: ${endpoints.size}")
                 onPeer()
             } else {
                 Log.d("MeshManager", "❌ Connection failed for: $id")
@@ -64,7 +63,6 @@ class MeshManager(
         override fun onEndpointFound(id: String, info: DiscoveredEndpointInfo) {
             Log.d("MeshManager", "🔍 Endpoint found: $id (${info.endpointName})")
             
-            // FIX: Connect to ANY discovered endpoint (removed the myName < info.endpointName check)
             if (!endpoints.contains(id) && !pendingConnections.contains(id)) {
                 pendingConnections.add(id)
                 Log.d("MeshManager", "📤 Requesting connection to: $id")
@@ -80,7 +78,7 @@ class MeshManager(
 
     fun start(name: String) {
         Log.d("MeshManager", "🚀 Starting mesh with name: $name")
-        stop() // Ensure clean state before starting
+        stop()
         myName = name
 
         try {
@@ -126,6 +124,10 @@ class MeshManager(
             Log.e("MeshManager", "Broadcast failed", e)
             return 0
         }
+    }
+
+    fun getEndpointCount(): Int {
+        return endpoints.size
     }
 
     fun stop() {
