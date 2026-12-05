@@ -52,7 +52,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var isCallActive = false
     private var isProximityNear = false
 
-    // File picker
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private val filePickerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -65,11 +64,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
     }
 
-    // Permission launcher - mesh start hoga ONLY after permissions granted
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
         Log.d("MainActivity", "Permission results: $permissions")
         
-        // Check if critical permissions are granted
         val hasBluetooth = if (Build.VERSION.SDK_INT >= 31) {
             ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
@@ -187,7 +184,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             }
         })
 
-        // Request permissions FIRST, then load WebView
         requestRuntimePermissions()
         ContextCompat.startForegroundService(this, Intent(this, KeepAliveService::class.java))
         web.loadUrl("https://$host/assets/index.html")
@@ -222,11 +218,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             permLauncher.launch(need.toTypedArray())
         } else {
             Log.d("MainActivity", "✅ All permissions already granted")
-            // If permissions already granted, mesh will start when JavaScript calls meshStart
         }
     }
 
-    // Check if all critical permissions are granted
     private fun hasCriticalPermissions(): Boolean {
         val hasBluetooth = if (Build.VERSION.SDK_INT >= 31) {
             ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED &&
@@ -331,7 +325,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     private fun startMesh(id: String) {
-        // CRITICAL: Check permissions before starting mesh
         if (!hasCriticalPermissions()) {
             Log.e("MainActivity", "❌ Cannot start mesh - permissions not granted")
             runOnUiThread {
@@ -368,12 +361,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             pendingMeshId = id
             Log.d("MainActivity", "JavaScript requested mesh start for: $id")
             
-            // Only start mesh if permissions are already granted
             if (hasCriticalPermissions()) {
                 runOnUiThread { startMesh(id) }
             } else {
                 Log.w("MainActivity", "⏳ Waiting for permissions before starting mesh")
-                // Permissions will trigger mesh start in permLauncher callback
             }
         }
         
@@ -382,6 +373,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         
         @JavascriptInterface 
         fun meshStop() { runOnUiThread { mesh?.stop() } }
+        
+        @JavascriptInterface 
+        fun meshNodeCount(): Int {
+            val count = mesh?.getEndpointCount() ?: 0
+            Log.d("MainActivity", "📊 Current mesh node count: $count")
+            return count
+        }
 
         @JavascriptInterface 
         fun notify(title: String, text: String) {
