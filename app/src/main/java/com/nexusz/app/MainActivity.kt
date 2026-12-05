@@ -78,12 +78,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                          ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         
         if (hasBluetooth && hasLocation) {
-            Log.d("MainActivity", "✅ All critical permissions granted, starting mesh")
+            Log.d("MainActivity", "✅ Permissions granted, starting mesh")
             pendingMeshId?.let { startMesh(it) }
         } else {
-            Log.w("MainActivity", "❌ Critical permissions missing, mesh will not start")
+            Log.w("MainActivity", "❌ Permissions missing")
             runOnUiThread {
-                Toast.makeText(this, "⚠️ Bluetooth/Location permission needed for Mesh", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "⚠️ Bluetooth/Location permission needed", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -328,7 +328,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         if (!hasCriticalPermissions()) {
             Log.e("MainActivity", "❌ Cannot start mesh - permissions not granted")
             runOnUiThread {
-                Toast.makeText(this, "⚠️ Bluetooth/Location permission needed for Mesh. Please grant in Settings.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "⚠️ Bluetooth/Location permission needed", Toast.LENGTH_LONG).show()
             }
             return
         }
@@ -364,7 +364,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             if (hasCriticalPermissions()) {
                 runOnUiThread { startMesh(id) }
             } else {
-                Log.w("MainActivity", "⏳ Waiting for permissions before starting mesh")
+                Log.w("MainActivity", "⏳ Waiting for permissions")
             }
         }
         
