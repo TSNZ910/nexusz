@@ -61,15 +61,29 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         super.onCreate(savedInstanceState)
         Notifs.ensure(this)
 
-        try { audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager } catch (e: Exception) { audioManager = null }
+        try {
+            audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        } catch (e: Exception) {
+            audioManager = null
+        }
+
         try {
             sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
             proximitySensor = sensorManager?.getDefaultSensor(Sensor.TYPE_PROXIMITY)
-        } catch (e: Exception) { sensorManager = null; proximitySensor = null }
+        } catch (e: Exception) {
+            sensorManager = null
+            proximitySensor = null
+        }
+
         try {
             val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-            wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NexusZ::CallWakeLock")
-        } catch (e: Exception) { wakeLock = null }
+            wakeLock = powerManager.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "NexusZ::CallWakeLock"
+            )
+        } catch (e: Exception) {
+            wakeLock = null
+        }
 
         web = WebView(this)
         setContentView(web)
@@ -89,9 +103,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         web.webViewClient = object : WebViewClientCompat() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 loader.shouldInterceptRequest(request.url)
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (request.url.host == host) return false
-                try { startActivity(Intent(Intent.ACTION_VIEW, request.url)) } catch (_: Exception) {}
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, request.url))
+                } catch (_: Exception) {
+                }
                 return true
             }
         }
@@ -102,12 +120,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     if (request.origin.host == host) request.grant(request.resources) else request.deny()
                 }
             }
+
             override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult): Boolean {
                 AlertDialog.Builder(this@MainActivity).setMessage(message)
                     .setPositiveButton("OK") { _, _ -> result.confirm() }
                     .setOnCancelListener { result.confirm() }.show()
                 return true
             }
+
             override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult): Boolean {
                 AlertDialog.Builder(this@MainActivity).setMessage(message)
                     .setPositiveButton("OK") { _, _ -> result.confirm() }
@@ -133,14 +153,24 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     private fun requestRuntimePermissions() {
-        val p = mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+        val p = mutableListOf(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.CAMERA
+        )
         if (Build.VERSION.SDK_INT >= 31) {
-            p += listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT)
+            p += listOf(
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_ADVERTISE,
+                Manifest.permission.BLUETOOTH_CONNECT
+            )
         } else {
             p += Manifest.permission.ACCESS_FINE_LOCATION
         }
         if (Build.VERSION.SDK_INT >= 33) {
-            p += listOf(Manifest.permission.NEARBY_WIFI_DEVICES, Manifest.permission.POST_NOTIFICATIONS)
+            p += listOf(
+                Manifest.permission.NEARBY_WIFI_DEVICES,
+                Manifest.permission.POST_NOTIFICATIONS
+            )
         }
         p += Manifest.permission.MODIFY_AUDIO_SETTINGS
 
@@ -148,22 +178,29 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         if (need.isNotEmpty()) permLauncher.launch(need.toTypedArray())
     }
 
+    /* ---------- AUDIO CONTROL ---------- */
+
     private fun requestAudioFocus() {
         try {
             val am = audioManager ?: return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val attributes = AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
                 val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(attributes).setAcceptsDelayedFocusGain(true).build()
+                    .setAudioAttributes(attributes)
+                    .setAcceptsDelayedFocusGain(true)
+                    .build()
                 am.requestAudioFocus(request)
                 audioFocusRequest = request
             } else {
                 @Suppress("DEPRECATION")
                 am.requestAudioFocus(null, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN)
             }
-        } catch (e: Exception) { Log.e("MainActivity", "Audio focus failed", e) }
+        } catch (e: Exception) {
+            Log.e("MainActivity", "Audio focus failed", e)
+        }
     }
 
     private fun abandonAudioFocus() {
@@ -171,13 +208,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             val am = audioManager ?: return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val request = audioFocusRequest
-                if (request is AudioFocusRequest) am.abandonAudioFocusRequest(request)
+                if (request is AudioFocusRequest) {
+                    am.abandonAudioFocusRequest(request)
+                }
             } else {
                 @Suppress("DEPRECATION")
                 am.abandonAudioFocus(null)
             }
             audioFocusRequest = null
-        } catch (e: Exception) {}
+        } catch (e: Exception) {
+            Log.e("MainActivity", "Abandon focus failed", e)
+        }
     }
 
     private fun setCallAudioMode(speakerOn: Boolean) {
@@ -190,32 +231,67 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 am.mode = AudioManager.MODE_IN_COMMUNICATION
                 am.isSpeakerphoneOn = speakerOn
             }
-            try { window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) } catch (e: Exception) {}
-            try { wakeLock?.acquire(10 * 60 * 1000L) } catch (e: Exception) {}
             try {
-                val sensor = proximitySensor; val sm = sensorManager
-                if (sensor != null && sm != null) sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL)
-            } catch (e: Exception) {}
-            runOnUiThread {
-                try { web.evaluateJavascript("window.onAudioModeChange && window.onAudioModeChange($speakerOn)", null) } catch (e: Exception) {}
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } catch (e: Exception) {
             }
-        } catch (e: Exception) { Log.e("MainActivity", "setCallAudioMode failed", e) }
+            try {
+                wakeLock?.acquire(10 * 60 * 1000L)
+            } catch (e: Exception) {
+            }
+            try {
+                val sensor = proximitySensor
+                val sm = sensorManager
+                if (sensor != null && sm != null) {
+                    sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+                }
+            } catch (e: Exception) {
+            }
+            runOnUiThread {
+                try {
+                    web.evaluateJavascript("window.onAudioModeChange && window.onAudioModeChange($speakerOn)", null)
+                } catch (e: Exception) {
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("MainActivity", "setCallAudioMode failed", e)
+        }
     }
 
     private fun resetCallAudioMode() {
         try {
-            isCallActive = false; isProximityNear = false
+            isCallActive = false
+            isProximityNear = false
             val am = audioManager
-            if (am != null) { am.mode = AudioManager.MODE_NORMAL; am.isSpeakerphoneOn = false }
-            try { wakeLock?.release() } catch (e: Exception) {}
-            abandonAudioFocus()
-            try { sensorManager?.unregisterListener(this) } catch (e: Exception) {}
-            try { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) } catch (e: Exception) {}
-            runOnUiThread {
-                try { web.evaluateJavascript("window.onAudioModeChange && window.onAudioModeChange(false)", null) } catch (e: Exception) {}
+            if (am != null) {
+                am.mode = AudioManager.MODE_NORMAL
+                am.isSpeakerphoneOn = false
             }
-        } catch (e: Exception) {}
+            try {
+                wakeLock?.release()
+            } catch (e: Exception) {
+            }
+            abandonAudioFocus()
+            try {
+                sensorManager?.unregisterListener(this)
+            } catch (e: Exception) {
+            }
+            try {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } catch (e: Exception) {
+            }
+            runOnUiThread {
+                try {
+                    web.evaluateJavascript("window.onAudioModeChange && window.onAudioModeChange(false)", null)
+                } catch (e: Exception) {
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("MainActivity", "resetCallAudioMode failed", e)
+        }
     }
+
+    /* ---------- PROXIMITY SENSOR ---------- */
 
     override fun onSensorChanged(event: SensorEvent?) {
         if (event?.sensor?.type == Sensor.TYPE_PROXIMITY && isCallActive) {
@@ -226,55 +302,118 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     runOnUiThread {
                         try {
                             val am = audioManager
-                            if (isNear) { if (am != null) am.isSpeakerphoneOn = false; isSpeakerOn = false }
-                            web.evaluateJavascript("window.onProximityChange && window.onProximityChange($isNear)", null)
-                        } catch (e: Exception) {}
+                            if (isNear) {
+                                if (am != null) {
+                                    am.isSpeakerphoneOn = false
+                                }
+                                isSpeakerOn = false
+                            }
+                            web.evaluateJavascript(
+                                "window.onProximityChange && window.onProximityChange($isNear)",
+                                null
+                            )
+                        } catch (e: Exception) {
+                        }
                     }
                 }
-            } catch (e: Exception) {}
+            } catch (e: Exception) {
+            }
         }
     }
 
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
+        // Nothing
+    }
+
+    /* ---------- MESH ---------- */
 
     private fun startMesh(id: String) {
         try {
-            Log.d("MainActivity", "🔧 Starting Mesh with ID: $id")
+            Log.d("MainActivity", "Starting Mesh with ID: $id")
             if (mesh == null) {
-                mesh = MeshManager(this,
+                mesh = MeshManager(
+                    this,
                     onPacket = { json ->
-                        Log.d("MainActivity", "📥 Received mesh packet")
-                        web.post { web.evaluateJavascript("window.onNativeMesh && window.onNativeMesh(${JSONObject.quote(json)})", null) }
+                        Log.d("MainActivity", "Received mesh packet")
+                        web.post {
+                            web.evaluateJavascript(
+                                "window.onNativeMesh && window.onNativeMesh(${JSONObject.quote(json)})",
+                                null
+                            )
+                        }
                     },
                     onPeer = {
-                        Log.d("MainActivity", "👥 New mesh peer discovered")
-                        web.post { web.evaluateJavascript("window.onNativePeer && window.onNativePeer()", null) }
-                    })
+                        Log.d("MainActivity", "New mesh peer discovered")
+                        web.post {
+                            web.evaluateJavascript("window.onNativePeer && window.onNativePeer()", null)
+                        }
+                    }
+                )
             }
             mesh?.start(id)
-            Log.d("MainActivity", "✅ Mesh started")
-            runOnUiThread { Toast.makeText(this, "🌐 Mesh Active", Toast.LENGTH_SHORT).show() }
-        } catch (e: Exception) { Log.e("MainActivity", "❌ Mesh start failed", e) }
+            Log.d("MainActivity", "Mesh started")
+            runOnUiThread {
+                Toast.makeText(this, "Mesh Active", Toast.LENGTH_SHORT).show()
+            }
+        } catch (e: Exception) {
+            Log.e("MainActivity", "Mesh start failed", e)
+        }
     }
 
-    inner class Bridge {
-        @JavascriptInterface fun meshStart(id: String) { pendingMeshId = id; runOnUiThread { startMesh(id) } }
-        @JavascriptInterface fun meshBroadcast(json: String): Int = try { mesh?.broadcast(json) ?: 0 } catch (_: Exception) { 0 }
-        @JavascriptInterface fun meshStop() { runOnUiThread { mesh?.stop() } }
+    /* ---------- NATIVE BRIDGE ---------- */
 
-        @JavascriptInterface fun notify(title: String, text: String) {
-            try {
-                if (Build.VERSION.SDK_INT >= 33 &&
-                    ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-                val pi = PendingIntent.getActivity(this@MainActivity, 0, Intent(this@MainActivity, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-                val n = NotificationCompat.Builder(this@MainActivity, Notifs.CH_MSG)
-                    .setSmallIcon(R.drawable.ic_notif).setContentTitle(title).setContentText(text)
-                    .setAutoCancel(true).setContentIntent(pi).build()
-                NotificationManagerCompat.from(this@MainActivity).notify((System.currentTimeMillis() % 100000).toInt() + 10, n)
-            } catch (_: Exception) {}
+    inner class Bridge {
+        @JavascriptInterface
+        fun meshStart(id: String) {
+            pendingMeshId = id
+            runOnUiThread { startMesh(id) }
         }
 
-        @JavascriptInterface fun saveFile(name: String, mime: String, b64: String) {
+        @JavascriptInterface
+        fun meshBroadcast(json: String): Int {
+            return try {
+                mesh?.broadcast(json) ?: 0
+            } catch (e: Exception) {
+                0
+            }
+        }
+
+        @JavascriptInterface
+        fun meshStop() {
+            runOnUiThread { mesh?.stop() }
+        }
+
+        @JavascriptInterface
+        fun notify(title: String, text: String) {
+            try {
+                if (Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(
+                        this@MainActivity,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) return
+                val pi = PendingIntent.getActivity(
+                    this@MainActivity,
+                    0,
+                    Intent(this@MainActivity, MainActivity::class.java),
+                    PendingIntent.FLAG_IMMUTABLE
+                )
+                val n = NotificationCompat.Builder(this@MainActivity, Notifs.CH_MSG)
+                    .setSmallIcon(R.drawable.ic_notif)
+                    .setContentTitle(title)
+                    .setContentText(text)
+                    .setAutoCancel(true)
+                    .setContentIntent(pi)
+                    .build()
+                NotificationManagerCompat.from(this@MainActivity)
+                    .notify((System.currentTimeMillis() % 100000).toInt() + 10, n)
+            } catch (e: Exception) {
+                Log.e("MainActivity", "Notification failed", e)
+            }
+        }
+
+        @JavascriptInterface
+        fun saveFile(name: String, mime: String, b64: String) {
             try {
                 val safe = name.replace(Regex("[/:*?\"<>|]"), "_").ifBlank { "file" }
                 val v = ContentValues().apply {
@@ -282,28 +421,85 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     put(MediaStore.Downloads.MIME_TYPE, mime.ifBlank { "application/octet-stream" })
                     put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
                 }
-                val uri: Uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: return
-                contentResolver.openOutputStream(uri)?.use { it.write(Base64.decode(b64, Base64.DEFAULT)) }
+                val uri: Uri =
+                    contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: return
+                contentResolver.openOutputStream(uri)?.use {
+                    it.write(Base64.decode(b64, Base64.DEFAULT))
+                }
             } catch (e: Exception) {
-                runOnUiThread { Toast.makeText(this@MainActivity, "Save failed", Toast.LENGTH_SHORT).show() }
+                runOnUiThread {
+                    Toast.makeText(this@MainActivity, "Save failed", Toast.LENGTH_SHORT).show()
+                }
             }
         }
 
-        @JavascriptInterface fun startCallAudio() { runOnUiThread { try { setCallAudioMode(false) } catch (e: Exception) {} } }
-        @JavascriptInterface fun endCallAudio() { runOnUiThread { try { resetCallAudioMode() } catch (e: Exception) {} } }
-        @JavascriptInterface fun toggleSpeaker(speakerOn: Boolean) {
+        @JavascriptInterface
+        fun startCallAudio() {
+            runOnUiThread {
+                try {
+                    setCallAudioMode(false)
+                } catch (e: Exception) {
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun endCallAudio() {
+            runOnUiThread {
+                try {
+                    resetCallAudioMode()
+                } catch (e: Exception) {
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun toggleSpeaker(speakerOn: Boolean) {
             runOnUiThread {
                 try {
                     if (isCallActive) {
                         audioManager?.isSpeakerphoneOn = speakerOn
                         isSpeakerOn = speakerOn
-                        web.evaluateJavascript("window.onAudioModeChange && window.onAudioModeChange($speakerOn)", null)
+                        web.evaluateJavascript(
+                            "window.onAudioModeChange && window.onAudioModeChange($speakerOn)",
+                            null
+                        )
                     }
-                } catch (e: Exception) {}
+                } catch (e: Exception) {
+                }
             }
         }
-        @JavascriptInterface fun isSpeakerOn(): Boolean = isSpeakerOn
+
+        @JavascriptInterface
+        fun isSpeakerOn(): Boolean = isSpeakerOn
     }
 
+    /* ---------- LIFECYCLE ---------- */
+
     override fun onDestroy() {
-        try { if (isCallActive) resetCallAudioMode(); mesh?.stop(); web.destroy
+        try {
+            if (isCallActive) {
+                resetCallAudioMode()
+            }
+            mesh?.stop()
+            web.destroy()
+        } catch (e: Exception) {
+            Log.e("MainActivity", "onDestroy failed", e)
+        }
+        super.onDestroy()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (isCallActive) {
+            try {
+                val sensor = proximitySensor
+                val sm = sensorManager
+                if (sensor != null && sm != null) {
+                    sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+                }
+            } catch (e: Exception) {
+            }
+        }
+    }
+}
