@@ -23,19 +23,16 @@ class MeshManager(
             Log.d("MeshManager", "📥 Payload received from: $id")
             p.asBytes()?.let {
                 val message = String(it, Charsets.UTF_8)
-                Log.d("MeshManager", "📥 Message length: ${message.length}")
                 onPacket(message)
             }
         }
 
-        override fun onPayloadTransferUpdate(id: String, u: PayloadTransferUpdate) {
-            // Transfer updates handled silently
-        }
+        override fun onPayloadTransferUpdate(id: String, u: PayloadTransferUpdate) {}
     }
 
     private val connCb = object : ConnectionLifecycleCallback() {
         override fun onConnectionInitiated(id: String, info: ConnectionInfo) {
-            Log.d("MeshManager", "🤝 Connection initiated with: $id (${info.endpointName})")
+            Log.d("MeshManager", "🤝 Connection initiated with: $id")
             client.acceptConnection(id, payloadCb)
         }
 
@@ -45,7 +42,7 @@ class MeshManager(
             
             if (r.status.isSuccess) {
                 endpoints.add(id)
-                Log.d("MeshManager", "✅ Successfully connected to: $id. Total endpoints: ${endpoints.size}")
+                Log.d("MeshManager", "✅ Connected to: $id. Total: ${endpoints.size}")
                 onPeer()
             } else {
                 Log.d("MeshManager", "❌ Connection failed for: $id")
@@ -61,7 +58,7 @@ class MeshManager(
 
     private val discCb = object : EndpointDiscoveryCallback() {
         override fun onEndpointFound(id: String, info: DiscoveredEndpointInfo) {
-            Log.d("MeshManager", "🔍 Endpoint found: $id (${info.endpointName})")
+            Log.d("MeshManager", "🔍 Endpoint found: $id")
             
             if (!endpoints.contains(id) && !pendingConnections.contains(id)) {
                 pendingConnections.add(id)
@@ -82,29 +79,18 @@ class MeshManager(
         myName = name
 
         try {
-            Log.d("MeshManager", "📢 Starting advertising")
-            client.startAdvertising(
-                myName,
-                serviceId,
-                connCb,
-                AdvertisingOptions.Builder().setStrategy(strategy).build()
-            )
+            client.startAdvertising(myName, serviceId, connCb, AdvertisingOptions.Builder().setStrategy(strategy).build())
         } catch (e: Exception) {
             Log.e("MeshManager", "Advertising failed", e)
         }
 
         try {
-            Log.d("MeshManager", "🔍 Starting discovery")
-            client.startDiscovery(
-                serviceId,
-                discCb,
-                DiscoveryOptions.Builder().setStrategy(strategy).build()
-            )
+            client.startDiscovery(serviceId, discCb, DiscoveryOptions.Builder().setStrategy(strategy).build())
         } catch (e: Exception) {
             Log.e("MeshManager", "Discovery failed", e)
         }
 
-        Log.d("MeshManager", "✅ Mesh started - Advertising and Discovering")
+        Log.d("MeshManager", "✅ Mesh started")
     }
 
     fun broadcast(json: String): Int {
@@ -112,13 +98,11 @@ class MeshManager(
         Log.d("MeshManager", "📡 Broadcasting to ${list.size} endpoints")
 
         if (list.isEmpty()) {
-            Log.d("MeshManager", "⚠️ No endpoints to broadcast to")
             return 0
         }
 
         try {
             client.sendPayload(list, Payload.fromBytes(json.toByteArray(Charsets.UTF_8)))
-            Log.d("MeshManager", "✅ Broadcast sent to ${list.size} devices")
             return list.size
         } catch (e: Exception) {
             Log.e("MeshManager", "Broadcast failed", e)
@@ -137,6 +121,5 @@ class MeshManager(
         try { client.stopAllEndpoints() } catch (e: Exception) {}
         endpoints.clear()
         pendingConnections.clear()
-        Log.d("MeshManager", "✅ Mesh stopped")
     }
 }
