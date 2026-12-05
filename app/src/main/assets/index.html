@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>NEXUS-Z v1.8</title>
+<title>NEXUS-Z v1.8.1</title>
 <link rel="manifest" href="./manifest.json">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
@@ -171,7 +171,7 @@ input:checked + .slider:before { transform: translateX(24px); }
 <div id="onboarding" class="app-screen">
   <i class="fa-solid fa-shield-halved logo"></i>
   <h1>NEXUS-Z</h1>
-  <p class="sub">v1.8 - Full Mesh + Files</p>
+  <p class="sub">v1.8.1 - Mesh Indicator Fix</p>
   <button class="btn-main" id="btnStart">Generate New ID</button>
   <button class="btn-main btn-secondary" id="btnRestore">Restore Existing ID</button>
 </div>
@@ -735,13 +735,10 @@ async function sendFileInChunks(peerId, file) {
   const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
   const fileName = file.name;
   const fileType = file.type || 'application/octet-stream';
-  console.log(`📤 Sending file: ${fileName} (${totalChunks} chunks)`);
   const conn = connections[peerId];
   if (!conn || !conn.open) { toast("Connection lost!"); return; }
-  const progressId = 'progress-' + fileId;
   const msgDiv = document.createElement('div');
   msgDiv.className = 'msg sent';
-  msgDiv.id = progressId;
   msgDiv.innerHTML = `<div style="font-weight:bold; margin-bottom:8px;">📎 ${esc(fileName)}</div><div class="file-progress"><div class="progress-bar"><div class="progress-fill" id="fill-${fileId}" style="width:0%"></div></div><div class="file-progress-text" id="text-${fileId}">Preparing... 0/${totalChunks}</div></div>`;
   $('msgBox').appendChild(msgDiv);
   $('msgBox').scrollTop = $('msgBox').scrollHeight;
@@ -751,17 +748,13 @@ async function sendFileInChunks(peerId, file) {
     const chunk = file.slice(start, end);
     const chunkBase64 = bytesToB64(new Uint8Array(await chunk.arrayBuffer()));
     const chunkMsg = { type: 'file_chunk', fileId: fileId, fileName: fileName, fileType: fileType, chunkIndex: i, totalChunks: totalChunks, data: chunkBase64 };
-    try { conn.send(chunkMsg); } catch (e) { console.error('Chunk send failed:', e); toast("File send failed!"); return; }
+    try { conn.send(chunkMsg); } catch (e) { toast("File send failed!"); return; }
     const fill = document.getElementById(`fill-${fileId}`);
     const text = document.getElementById(`text-${fileId}`);
     if (fill) fill.style.width = `${((i + 1) / totalChunks) * 100}%`;
     if (text) text.textContent = `Sending... ${i + 1}/${totalChunks}`;
     if (i % 5 === 0) await new Promise(r => setTimeout(r, 50));
   }
-  const finalFill = document.getElementById(`fill-${fileId}`);
-  const finalText = document.getElementById(`text-${fileId}`);
-  if (finalFill) finalFill.style.width = '100%';
-  if (finalText) finalText.textContent = '✅ Sent!';
   const msg = { type: 'file', fileName: fileName, fileSize: file.size, direction: 'sent', timestamp: Date.now() };
   saveMessage(peerId, msg);
   updateContactLast(peerId, `📎 ${fileName}`);
@@ -779,9 +772,7 @@ function handleFileChunk(data, peerId) {
     fileData.chunks[chunkIndex] = chunkData;
     fileData.received++;
   }
-  console.log(`📥 Received chunk ${chunkIndex + 1}/${totalChunks} for ${fileName}`);
   if (fileData.received === totalChunks) {
-    console.log(`✅ All chunks received for ${fileName}`);
     const chunks = [];
     for (let i = 0; i < totalChunks; i++) { chunks.push(b64ToBytes(fileData.chunks[i])); }
     const totalLength = chunks.reduce((acc, chunk) => acc + chunk.length, 0);
@@ -800,7 +791,6 @@ function handleFileChunk(data, peerId) {
 
 async function sendViaMesh(peerId, item) {
   if (!(await ensureShared(peerId))) {
-    console.log('🔑 No shared key, broadcasting key via mesh');
     broadcastMeshKeyToAll();
     return false;
   }
@@ -817,16 +807,14 @@ function broadcastMeshKeyToAll() {
   const pkt = { type:'mesh_key', from:myPeerId, jwk:myPubJwk, ts:Date.now(), broadcast:true };
   nativeBroadcast(pkt);
   for (const [pid, c] of Object.entries(connections)) { if (c.open) { try { c.send(pkt); } catch(e) {} } }
-  console.log('📡 Public key broadcasted to all nearby devices');
 }
 
 async function meshPush(peerId) {
   const q = getQueue(peerId); if (q.length === 0) return;
-  console.log('📤 Attempting to push', q.length, 'messages via mesh');
   let changed = false;
   for (const it of q) {
     if (it.id && !it.meshed && it.type === 'text') {
-      const success = await sendViaMesh(peerId, it).catch((e) => { console.error('❌ Mesh send failed:', e); return false; });
+      const success = await sendViaMesh(peerId, it).catch(() => false);
       if (success) { it.meshed = true; changed = true; }
     }
   }
@@ -836,16 +824,13 @@ async function meshPush(peerId) {
 async function handleRelay(fromPeer, pkt) {
   if (!pkt || !pkt.type) return;
   if (pkt.type === 'mesh_key') {
-    console.log('🔑 Received mesh key from:', pkt.from, 'broadcast:', pkt.broadcast);
     const contacts = getContacts();
     const c = contacts.find(x => x.peerId === pkt.from);
     if (c && pkt.jwk) {
       if (!c.pubKey || c.pubKey.x !== pkt.jwk.x || c.pubKey.y !== pkt.jwk.y) {
         c.pubKey = { x: pkt.jwk.x, y: pkt.jwk.y }; saveContacts(contacts);
-        console.log('✅ Stored public key for:', pkt.from);
       }
       await deriveShared(pkt.from, pkt.jwk);
-      console.log('✅ Shared key established via mesh with:', pkt.from);
       setTimeout(() => meshPush(pkt.from), 500);
     }
     return;
@@ -859,15 +844,12 @@ async function handleRelay(fromPeer, pkt) {
       if (!markSeen(pkt.id)) return;
       receiveMessage(pkt.from, { type:'text', text:String(o.text), direction:'received', timestamp:Date.now(), via:'mesh' }, String(o.text));
       SoundFX.receive(); toast("📡 Message received via Mesh Relay!");
-    } catch (e) { console.error('❌ Failed to process relay packet:', e); }
+    } catch (e) {}
     return;
   }
   const strangerRelay = localStorage.getItem('nexus_stranger_relay') === 'true';
   const isContact = getContacts().find(c => c.peerId === pkt.to);
-  if (!strangerRelay && !isContact) {
-    console.log('⚠️ Stranger relay OFF, not relaying for:', pkt.to);
-    return;
-  }
+  if (!strangerRelay && !isContact) return;
   if (localStorage.getItem('nexus_mesh_mode') !== 'true') return;
   if (pkt.ttl <= 0 || pkt.from === myPeerId) return;
   if (!markSeen('r:' + pkt.id)) return;
@@ -884,22 +866,43 @@ async function handleRelay(fromPeer, pkt) {
 function flushRelayStore(pid) { const c = connections[pid]; if (!c || !c.open) return; const keep = []; let n = 0; getRelayStore().forEach(p => { if (p.to === pid) { c.send(p); n++; } else keep.push(p); }); if (n) { saveRelayStore(keep); for (let i = 0; i < n; i++) addKarma(10); } }
 function nativeBroadcast(obj) { if (!NB) return 0; try { const count = NB.meshBroadcast(JSON.stringify(obj)); return count || 0; } catch (e) { return 0; } }
 window.onNativeMesh = function (json) { try { const p = JSON.parse(json); if (p) handleRelay('nearby', p); } catch (e) {} };
-window.onNativePeer = function () { meshNodesNearby++; updateMeshIndicator(); getRelayStore().forEach(p => { if (p.ttl > 0) nativeBroadcast(p); }); };
+window.onNativePeer = function () { 
+  if (NB) {
+    try {
+      const actualCount = NB.meshNodeCount();
+      if (actualCount > meshNodesNearby) {
+        meshNodesNearby = actualCount;
+        updateMeshIndicator();
+      }
+    } catch(e) {}
+  }
+  getRelayStore().forEach(p => { if (p.ttl > 0) nativeBroadcast(p); }); 
+};
 
 function updateMeshIndicator() {
   const el = $('meshIndicator'); if (!el) return;
   const meshMode = localStorage.getItem('nexus_mesh_mode') === 'true';
-  if (!meshMode) el.innerHTML = '<span class="mesh-indicator offline">📡 Mesh OFF</span>';
-  else if (meshNodesNearby > 0) el.innerHTML = `<span class="mesh-indicator active">📡 ${meshNodesNearby} nodes nearby</span>`;
-  else el.innerHTML = '<span class="mesh-indicator searching">📡 Searching...</span>';
+  if (!meshMode) {
+    el.innerHTML = '<span class="mesh-indicator offline">📡 Mesh OFF</span>';
+  } else if (meshNodesNearby > 0) {
+    el.innerHTML = `<span class="mesh-indicator active">📡 ${meshNodesNearby} nodes nearby</span>`;
+  } else {
+    el.innerHTML = '<span class="mesh-indicator searching">📡 Searching...</span>';
+  }
 }
 
 function meshTick() {
   const online = peer && !peer.destroyed && !peer.disconnected && peer.open;
   const meshMode = localStorage.getItem('nexus_mesh_mode') === 'true';
-  meshNodesNearby = 0;
+  
+  if (NB) {
+    try {
+      const actualCount = NB.meshNodeCount();
+      meshNodesNearby = actualCount;
+    } catch(e) {}
+  }
+  
   if (meshMode && NB && !meshKeyBroadcasted && myPubJwk) {
-    console.log('🔑 Broadcasting my public key via mesh for key exchange');
     broadcastMeshKeyToAll();
     meshKeyBroadcasted = true;
   }
@@ -907,9 +910,8 @@ function meshTick() {
   getContacts().forEach(c => {
     const queue = getQueue(c.peerId);
     if (queue.length > 0) {
-      console.log('📨 Queue has', queue.length, 'messages for', c.displayName);
       if (online) flushLocalQueue(c.peerId);
-      else if (meshMode) { console.log('📡 Trying mesh push for', c.displayName); meshPush(c.peerId); }
+      else if (meshMode) meshPush(c.peerId);
     }
   });
   updateMeshIndicator();
@@ -936,7 +938,7 @@ function setupConnection(conn, peerId) {
       const plain = await decStr(peerId, data.enc);
       if (data.type === 'text') { if (data.id && !markSeen(data.id)) return; receiveMessage(peerId, { type:'text', text: plain, direction:'received', timestamp: Date.now() }, plain); SoundFX.receive(); }
       else if (data.type === 'voice') { receiveMessage(peerId, { type:'voice', audioUrl:'data:audio/webm;base64,' + plain, duration: Number(data.duration) || 0, direction:'received', timestamp: Date.now() }, '🎤 Voice'); SoundFX.receive(); }
-    } catch (e) { console.error('decrypt failed', e); }
+    } catch (e) {}
   });
   conn.on('close', () => { if (connections[peerId] === conn) { delete connections[peerId]; delete sharedKeys[peerId]; } if (currentPeerId === peerId) updateDataStatus(false); renderChats(); renderContacts(); });
   conn.on('error', () => { if (currentPeerId === peerId) updateDataStatus(false); });
@@ -1008,7 +1010,6 @@ async function sendText() {
     const meshMode = localStorage.getItem('nexus_mesh_mode') === 'true';
     if (meshMode && NB) {
       SoundFX.mesh(); toast("📡 No internet. Trying Mesh Relay...");
-      console.log('📡 Immediate mesh push attempt for queued message');
       setTimeout(() => meshPush(peerId), 100);
       setTimeout(() => meshPush(peerId), 3000);
     } else { SoundFX.error(); toast("⏳ Queued. Turn ON Mesh Mode for offline sending."); }
@@ -1022,12 +1023,6 @@ $('msgInput').addEventListener('keypress', (e) => { if (e.key === 'Enter') sendT
 $('btnAttach').addEventListener('click', () => {
   SoundFX.click();
   if (!currentPeerId) return toast("Select a contact first!");
-  const online = isOnline(currentPeerId);
-  const meshMode = localStorage.getItem('nexus_mesh_mode') === 'true';
-  if (!online && !meshMode) {
-    SoundFX.error();
-    return toast("No connection. Turn on Mesh Mode or wait for internet.");
-  }
   const fileInput = $('fileInput');
   fileInput.value = '';
   fileInput.click();
@@ -1087,11 +1082,11 @@ async function initiateCall(type) {
       const call = peer.call(peerId, stream, { metadata: { type } }); currentCall = call;
       call.on('stream', (rs) => { clearTimeout(callTimer); stopRingtone(); $('remoteVideo').srcObject = rs; $('callStatus').textContent = "Connected"; $('btnRetryMedia').style.display = 'none'; if (!call._logged) { call._logged = true; logCall('outgoing', peerId, name, type === 'video'); } });
       call.on('close', () => { stopRingtone(); endCallUI(); });
-      call.on('error', (err) => { console.error('Call error:', err); stopRingtone(); $('callStatus').textContent = "Connection failed"; $('btnRetryMedia').style.display = 'block'; });
+      call.on('error', () => { stopRingtone(); $('callStatus').textContent = "Connection failed"; $('btnRetryMedia').style.display = 'block'; });
       clearTimeout(callTimer);
       callTimer = setTimeout(() => { if (currentCall === call && !call._logged) { stopRingtone(); $('callStatus').textContent = "No Answer"; logCall('outgoing', peerId, name, type === 'video'); try { call.close(); } catch (e) {} setTimeout(endCallUI, 2000); } }, 30000);
     } else { stopRingtone(); $('callStatus').textContent = "User Offline"; logCall('outgoing', peerId, name, type === 'video'); setTimeout(endCallUI, 2000); }
-  } catch (err) { console.error('Media error:', err); stopRingtone(); $('callStatus').textContent = "Media failed - Tap retry"; $('btnRetryMedia').style.display = 'block'; SoundFX.error(); toast("Mic/Camera access denied!"); }
+  } catch (err) { stopRingtone(); $('callStatus').textContent = "Media failed - Tap retry"; $('btnRetryMedia').style.display = 'block'; SoundFX.error(); toast("Mic/Camera access denied!"); }
 }
 $('btnRetryMedia').addEventListener('click', async () => {
   SoundFX.click(); $('btnRetryMedia').style.display = 'none'; $('callStatus').textContent = "Retrying..."; startRingtone();
@@ -1135,8 +1130,8 @@ $('btnAcceptCall').addEventListener('click', async () => {
     $('callStatus').textContent = "Connecting...";
     call.on('stream', (rs) => { $('remoteVideo').srcObject = rs; $('callStatus').textContent = "Connected"; });
     call.on('close', () => { stopRingtone(); endCallUI(); });
-    call.on('error', (err) => { console.error('Call error:', err); $('callStatus').textContent = "Connection failed"; $('btnRetryMedia').style.display = 'block'; });
-  } catch (err) { console.error('Media error:', err); $('callStatus').textContent = "Media failed - Tap retry"; $('btnRetryMedia').style.display = 'block'; SoundFX.error(); toast("Mic/Camera access denied!"); }
+    call.on('error', () => { $('callStatus').textContent = "Connection failed"; $('btnRetryMedia').style.display = 'block'; });
+  } catch (err) { $('callStatus').textContent = "Media failed - Tap retry"; $('btnRetryMedia').style.display = 'block'; SoundFX.error(); toast("Mic/Camera access denied!"); }
 });
 $('btnMute').addEventListener('click', () => { SoundFX.click(); isMuted = !isMuted; if (localStream) localStream.getAudioTracks().forEach(track => { track.enabled = !isMuted; }); const b = $('btnMute'); b.classList.toggle('active', isMuted); b.innerHTML = isMuted ? '<i class="fa-solid fa-microphone-slash"></i>' : '<i class="fa-solid fa-microphone"></i>'; toast(isMuted ? "Muted" : "Unmuted"); });
 $('btnSpeaker').addEventListener('click', () => { SoundFX.click(); if (!NB || !isCallActive) return; isSpeakerActive = !isSpeakerActive; $('btnSpeaker').classList.toggle('active', isSpeakerActive); $('btnSpeaker').innerHTML = isSpeakerActive ? '<i class="fa-solid fa-volume-up"></i>' : '<i class="fa-solid fa-volume-off"></i>'; try { NB.toggleSpeaker(isSpeakerActive); } catch (e) {} toast(isSpeakerActive ? "Speaker ON 🔊" : "Earpiece ON 🔈"); });
@@ -1158,9 +1153,9 @@ $('btnScanQR').addEventListener('click', async () => {
       else if (peerId.startsWith('nx_')) peerId = peerId.replace('nx_', 'nxz');
       if (/^nxz\d{8}$/.test(peerId)) { $('partnerInput').value = peerId.replace('nxz', ''); $('modalAddContact').classList.add('active'); toast("QR scanned! ID filled."); }
       else { SoundFX.error(); toast("Invalid QR code format."); }
-    }, (errorMessage) => { });
+    }, () => {});
     $('qrScanStatus').textContent = "Point camera at QR code...";
-  } catch (err) { console.error('QR scanner error:', err); $('qrScanStatus').textContent = "Camera access denied. Use manual entry."; SoundFX.error(); }
+  } catch (err) { $('qrScanStatus').textContent = "Camera access denied. Use manual entry."; SoundFX.error(); }
 });
 $('btnCloseQR').addEventListener('click', () => { SoundFX.click(); if (html5QrCode) { try { html5QrCode.stop(); } catch(e) {} } $('modalQRScan').classList.remove('active'); $('modalAddContact').classList.add('active'); });
 
@@ -1205,11 +1200,10 @@ function initPeer(id) {
     toast("🌐 Mesh Mode auto-enabled!");
   }
   if (NB) {
-    try { NB.meshStart(myPeerId); console.log('📡 Mesh started immediately'); }
-    catch (e) { console.error('❌ Mesh start failed:', e); }
+    try { NB.meshStart(myPeerId); }
+    catch (e) {}
   }
   peer.on('open', () => {
-    console.log('🌐 PeerJS connected (internet available)');
     renderAllTabs();
     meshTick();
   });
