@@ -21,6 +21,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.PowerManager
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Base64
 import android.util.Log
 import android.view.WindowManager
@@ -80,6 +81,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         if (hasBluetooth && hasLocation) {
             Log.d("MainActivity", "✅ Permissions granted, starting mesh")
             pendingMeshId?.let { startMesh(it) }
+            checkBatteryOptimization()
         } else {
             Log.w("MainActivity", "❌ Permissions missing")
             runOnUiThread {
@@ -100,7 +102,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         } catch (e: Exception) { sensorManager = null; proximitySensor = null }
         try {
             val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-            wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NexusZ::CallWakeLock")
+            wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NexusZ::MeshWakeLock")
         } catch (e: Exception) { wakeLock = null }
 
         web = WebView(this)
@@ -189,6 +191,27 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         web.loadUrl("https://$host/assets/index.html")
     }
 
+    private fun checkBatteryOptimization() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val packageName = packageName
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+                runOnUiThread {
+                    AlertDialog.Builder(this)
+                        .setTitle("Battery Optimization")
+                        .setMessage("Mesh Relay ke liye battery optimization OFF karein taaki background mein kaam kare.")
+                        .setPositiveButton("Disable") { _, _ ->
+                            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                            intent.data = Uri.parse("package:$packageName")
+                            startActivity(intent)
+                        }
+                        .setNegativeButton("Later") { dialog, _ -> dialog.dismiss() }
+                        .show()
+                }
+            }
+        }
+    }
+
     private fun requestRuntimePermissions() {
         val p = mutableListOf(
             Manifest.permission.RECORD_AUDIO,
@@ -218,6 +241,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             permLauncher.launch(need.toTypedArray())
         } else {
             Log.d("MainActivity", "✅ All permissions already granted")
+            checkBatteryOptimization()
         }
     }
 
@@ -233,6 +257,22 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                          ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         
         return hasBluetooth && hasLocation
+    }
+
+    private fun acquireWakeLock() {
+        try {
+            wakeLock?.acquire(10 * 60 * 1000L)
+            Log.d("MainActivity", "🔒 Wake lock acquired")
+        } catch (e: Exception) {
+            Log.e("MainActivity", "Wake lock failed", e)
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            wakeLock?.release()
+            Log.d("MainActivity", "🔓 Wake lock released")
+        } catch (e: Exception) {}
     }
 
     private fun requestAudioFocus() {
@@ -335,6 +375,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         
         try {
             Log.d("MainActivity", "🔧 Starting Mesh with ID: $id")
+            acquireWakeLock()
+            
             if (mesh == null) {
                 mesh = MeshManager(this,
                     onPacket = { json ->
@@ -344,7 +386,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     onPeer = {
                         Log.d("MainActivity", "👥 New mesh peer discovered")
                         web.post { web.evaluateJavascript("window.onNativePeer && window.onNativePeer()", null) }
-                    })
+                    },
+                    onConnectionStateChanged = { state ->
+                        Log.d("MainActivity", "🔗 Connection state: $state")
+                        web.post { 
+                            web.evaluateJavascript("window.onMeshConnectionState && window.onMeshConnectionState('${state.name}')", null) 
+                        }
+                    }
+                )
             }
             mesh?.start(id)
             Log.d("MainActivity", "✅ Mesh started successfully")
@@ -372,13 +421,25 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         fun meshBroadcast(json: String): Int = try { mesh?.broadcast(json) ?: 0 } catch (e: Exception) { 0 }
         
         @JavascriptInterface 
-        fun meshStop() { runOnUiThread { mesh?.stop() } }
+        fun meshStop() { 
+            runOnUiThread { 
+                mesh?.stop()
+                releaseWakeLock()
+            } 
+        }
         
         @JavascriptInterface 
         fun meshNodeCount(): Int {
             val count = mesh?.getEndpointCount() ?: 0
             Log.d("MainActivity", "📊 Current mesh node count: $count")
             return count
+        }
+
+        @JavascriptInterface 
+        fun getMeshState(): String {
+            val state = mesh?.getConnectionState()?.name ?: "DISCONNECTED"
+            Log.d("MainActivity", "🔗 Current mesh state: $state")
+            return state
         }
 
         @JavascriptInterface 
@@ -435,7 +496,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     override fun onDestroy() {
-        try { if (isCallActive) resetCallAudioMode(); mesh?.stop(); web.destroy() } catch (e: Exception) {}
+        try { 
+            if (isCallActive) resetCallAudioMode()
+            mesh?.stop()
+            releaseWakeLock()
+            web.destroy() 
+        } catch (e: Exception) {}
         super.onDestroy()
     }
 
