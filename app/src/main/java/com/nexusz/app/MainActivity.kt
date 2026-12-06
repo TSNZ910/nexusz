@@ -79,7 +79,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                          ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         
         if (hasBluetooth && hasLocation) {
-            Log.d("MainActivity", "✅ Permissions granted, starting mesh")
+            Log.d("MainActivity", "✅ Permissions granted")
             pendingMeshId?.let { startMesh(it) }
             checkBatteryOptimization()
         } else {
@@ -199,7 +199,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 runOnUiThread {
                     AlertDialog.Builder(this)
                         .setTitle("Battery Optimization")
-                        .setMessage("Mesh Relay ke liye battery optimization OFF karein taaki background mein kaam kare.")
+                        .setMessage("Mesh Relay ke liye battery optimization OFF karein.")
                         .setPositiveButton("Disable") { _, _ ->
                             val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
                             intent.data = Uri.parse("package:$packageName")
@@ -366,7 +366,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private fun startMesh(id: String) {
         if (!hasCriticalPermissions()) {
-            Log.e("MainActivity", "❌ Cannot start mesh - permissions not granted")
+            Log.e("MainActivity", "❌ Cannot start mesh")
             runOnUiThread {
                 Toast.makeText(this, "⚠️ Bluetooth/Location permission needed", Toast.LENGTH_LONG).show()
             }
@@ -400,7 +400,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 )
             }
             mesh?.start(id)
-            Log.d("MainActivity", "✅ Mesh started successfully")
+            Log.d("MainActivity", "✅ Mesh started")
             runOnUiThread { Toast.makeText(this, "🌐 Mesh Active", Toast.LENGTH_SHORT).show() }
         } catch (e: Exception) { 
             Log.e("MainActivity", "❌ Mesh start failed", e)
@@ -412,12 +412,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         @JavascriptInterface 
         fun meshStart(id: String) { 
             pendingMeshId = id
-            Log.d("MainActivity", "JavaScript requested mesh start for: $id")
-            
+            Log.d("MainActivity", "JS requested mesh start: $id")
             if (hasCriticalPermissions()) {
                 runOnUiThread { startMesh(id) }
-            } else {
-                Log.w("MainActivity", "⏳ Waiting for permissions")
             }
         }
         
@@ -434,16 +431,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         
         @JavascriptInterface 
         fun meshNodeCount(): Int {
-            val count = mesh?.getEndpointCount() ?: 0
-            Log.d("MainActivity", "📊 Current mesh node count: $count")
-            return count
+            return mesh?.getEndpointCount() ?: 0
         }
 
         @JavascriptInterface 
         fun getMeshState(): String {
-            val state = mesh?.getConnectionState()?.name ?: "DISCONNECTED"
-            Log.d("MainActivity", "🔗 Current mesh state: $state")
-            return state
+            return mesh?.getConnectionState()?.name ?: "DISCONNECTED"
+        }
+
+        @JavascriptInterface 
+        fun getMeshDebugInfo(): String {
+            return mesh?.getDebugInfo() ?: "Mesh not initialized"
         }
 
         @JavascriptInterface 
