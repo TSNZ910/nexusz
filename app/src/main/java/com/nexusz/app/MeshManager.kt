@@ -12,6 +12,7 @@ class MeshManager(
     ctx: Context,
     private val onPacket: (String) -> Unit,
     private val onPeer: () -> Unit,
+    private val onPeerDisconnected: () -> Unit,
     private val onConnectionStateChanged: (ConnectionState) -> Unit
 ) {
     enum class ConnectionState {
@@ -77,6 +78,9 @@ class MeshManager(
             endpoints.remove(id)
             pendingConnections.remove(id)
             
+            // Notify JavaScript about disconnection
+            onPeerDisconnected()
+            
             if (endpoints.isEmpty()) {
                 connectionState = ConnectionState.DISCONNECTED
                 onConnectionStateChanged(connectionState)
@@ -121,6 +125,22 @@ class MeshManager(
         } catch (e: Exception) {
             Log.e("MeshManager", "Discovery failed", e)
         }
+
+        // Refresh discovery every 30 seconds to fix Nearby bug
+        handler.postDelayed(object : Runnable {
+            override fun run() {
+                if (connectionState != ConnectionState.CONNECTED) {
+                    Log.d("MeshManager", "🔄 Refreshing discovery...")
+                    try {
+                        client.stopDiscovery()
+                        client.startDiscovery(serviceId, discCb, DiscoveryOptions.Builder().setStrategy(strategy).build())
+                    } catch (e: Exception) {
+                        Log.e("MeshManager", "Discovery refresh failed", e)
+                    }
+                }
+                handler.postDelayed(this, 30000)
+            }
+        }, 30000)
 
         Log.d("MeshManager", "✅ Mesh started")
     }
