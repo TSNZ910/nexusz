@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>NEXUS-Z v1.9.3</title>
+<title>NEXUS-Z v2.0</title>
 <link rel="manifest" href="./manifest.json">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
@@ -171,7 +171,7 @@ input:checked + .slider:before { transform: translateX(24px); }
 <div id="onboarding" class="app-screen">
   <i class="fa-solid fa-shield-halved logo"></i>
   <h1>NEXUS-Z</h1>
-  <p class="sub">v1.9.3 - Bidirectional Key Exchange</p>
+  <p class="sub">v2.0 - Phase 1 Stable</p>
   <button class="btn-main" id="btnStart">Generate New ID</button>
   <button class="btn-main btn-secondary" id="btnRestore">Restore Existing ID</button>
 </div>
@@ -383,7 +383,6 @@ input:checked + .slider:before { transform: translateX(24px); }
 </div>
 
 <div class="toast" id="toast"></div>
-
 <script>
 const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
@@ -649,7 +648,7 @@ $('btnClearCalls').addEventListener('click', () => { if (confirm("Clear all call
 
 function getKarma() { try { return JSON.parse(localStorage.getItem('nexus_karma') || '{"points":0,"relayed":0}'); } catch { return { points:0, relayed:0 }; } }
 function updateKarmaUI() { const k = getKarma(); $('karmaPoints').textContent = k.points; $('karmaRelayed').textContent = k.relayed; }
-function addKarma(points) { const k = getKarma(); k.points += points; k.relayed += 1; lsSet('nexus_karma', JSON.stringify(k)); updateKarmaUI(); SoundFX.success(); toast(`🛡️ +${points} Karma Points! You are a Mesh Hero.`); }
+function addKarma(points) { const k = getKarma(); k.points += points; k.relayed += 1; lsSet('nexus_karma', JSON.stringify(k)); updateKarmaUI(); SoundFX.success(); toast(`🛡️ +${points} Karma Points!`); }
 function updateMeshToggleUI() {
   const isOn = localStorage.getItem('nexus_mesh_mode') === 'true';
   $('meshToggle').checked = isOn;
@@ -657,7 +656,7 @@ function updateMeshToggleUI() {
 }
 $('meshToggle').addEventListener('change', (e) => {
   lsSet('nexus_mesh_mode', e.target.checked); updateMeshToggleUI(); SoundFX.click();
-  toast(e.target.checked ? "🌐 Mesh Mode ON. Ab tum Relay Node ho!" : "Mesh Mode OFF.");
+  toast(e.target.checked ? "🌐 Mesh Mode ON" : "Mesh Mode OFF");
   if (e.target.checked) { meshTick(); if (NB) { try { NB.meshStart(myPeerId); } catch (e) {} } }
   else { if (NB) { try { NB.meshStop(); } catch (e) {} } }
 });
@@ -671,7 +670,7 @@ $('strangerToggle').addEventListener('change', (e) => {
   lsSet('nexus_stranger_relay', e.target.checked);
   updateStrangerToggleUI();
   SoundFX.click();
-  toast(e.target.checked ? "🌍 Stranger Relay ON - Helping all users!" : "Stranger Relay OFF - Only contacts");
+  toast(e.target.checked ? "🌍 Stranger Relay ON" : "Stranger Relay OFF");
 });
 
 function updateSoundToggleUI() {
@@ -691,8 +690,7 @@ $('soundToggle').addEventListener('change', (e) => {
   $('soundStatusText').textContent = soundsEnabled ? 'ON' : 'OFF';
   if (soundsEnabled) { initAudioCtx(); SoundFX.click(); }
 });
-
-function bytesToB64(u8) { let b = ''; const CH = 0x8000; for (let i = 0; i < u8.length; i += CH) b += String.fromCharCode.apply(null, u8.subarray(i, i + CH)); return btoa(b); }
+  function bytesToB64(u8) { let b = ''; const CH = 0x8000; for (let i = 0; i < u8.length; i += CH) b += String.fromCharCode.apply(null, u8.subarray(i, i + CH)); return btoa(b); }
 function b64ToBytes(b64) { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
 async function initKeys() {
   const algo = { name:'ECDH', namedCurve:'P-256' };
@@ -799,24 +797,17 @@ function handleFileChunk(data, peerId) {
   }
 }
 
-// ✅ CRITICAL FIX: Bidirectional key exchange
 async function sendViaMesh(peerId, item) {
-  // Check if we have shared key
   if (!(await ensureShared(peerId))) {
     console.log('🔑 No shared key, broadcasting our key...');
     broadcastMeshKeyToAll();
-    
-    // Wait 3 seconds for bidirectional key exchange
     await new Promise(resolve => setTimeout(resolve, 3000));
-    
-    // Check again
     if (!(await ensureShared(peerId))) {
-      console.log('❌ Still no shared key after 3 seconds');
+      console.log('❌ Still no shared key');
       return false;
     }
-    console.log('✅ Shared key established via mesh');
+    console.log('✅ Shared key established');
   }
-  
   const enc = await encStr(peerId, JSON.stringify({ text:item.text, ts:item.ts }));
   const pkt = { type:'relay', id:item.id, from:myPeerId, to:peerId, ttl:MESH_TTL, ts:Date.now(), enc };
   let n = 0;
@@ -825,55 +816,39 @@ async function sendViaMesh(peerId, item) {
   return n > 0;
 }
 
-// ✅ CRITICAL FIX: Broadcast key to all
 function broadcastMeshKeyToAll() {
   if (!myPubJwk) return;
   const pkt = { type:'mesh_key', from:myPeerId, jwk:myPubJwk, ts:Date.now(), broadcast:true };
   nativeBroadcast(pkt);
   for (const [pid, c] of Object.entries(connections)) { if (c.open) { try { c.send(pkt); } catch(e) {} } }
-  console.log('📡 Broadcasted mesh key to all');
 }
 
-// ✅ CRITICAL FIX: Retry with key exchange
 async function meshPush(peerId) {
   const q = getQueue(peerId); 
   if (q.length === 0) return;
-  
-  console.log('📤 Attempting mesh push for', q.length, 'messages');
-  
   let changed = false;
   let retryNeeded = false;
-  
   for (const it of q) {
     if (it.id && !it.meshed && it.type === 'text') {
       const success = await sendViaMesh(peerId, it).catch(() => false);
-      if (success) { 
-        it.meshed = true; 
-        changed = true; 
-      } else if (!sharedKeys[peerId]) {
-        retryNeeded = true;
-      }
+      if (success) { it.meshed = true; changed = true; } 
+      else if (!sharedKeys[peerId]) { retryNeeded = true; }
     }
   }
-  
   if (changed) { 
     lsSet('nexus_local_queue_' + peerId, JSON.stringify(q)); 
     SoundFX.mesh(); 
     toast('📡 Messages sent via Mesh Relay!'); 
   }
-  
-  // Retry after 5 seconds if key exchange is pending
   if (retryNeeded && !changed) {
     console.log('⏳ Retrying mesh push in 5 seconds...');
     setTimeout(() => meshPush(peerId), 5000);
   }
 }
 
-// ✅ CRITICAL FIX: Handle mesh key with bidirectional exchange
 async function handleRelay(fromPeer, pkt) {
   if (!pkt || !pkt.type) return;
   if (pkt.type === 'heartbeat') return;
-  
   if (pkt.type === 'mesh_key') {
     console.log('🔑 Received mesh key from:', pkt.from);
     const contacts = getContacts();
@@ -883,17 +858,12 @@ async function handleRelay(fromPeer, pkt) {
         c.pubKey = { x: pkt.jwk.x, y: pkt.jwk.y }; saveContacts(contacts);
       }
       await deriveShared(pkt.from, pkt.jwk);
-      console.log('✅ Shared key established via mesh with:', pkt.from);
-      
-      // ✅ CRITICAL: Send our key back (bidirectional)
-      console.log('📤 Sending our key back to:', pkt.from);
+      console.log('✅ Shared key established via mesh');
       broadcastMeshKeyToAll();
-      
       setTimeout(() => meshPush(pkt.from), 500);
     }
     return;
   }
-  
   if (!pkt.id || !pkt.to || !pkt.from || !pkt.enc || typeof pkt.ttl !== 'number') return;
   if (pkt.to === myPeerId) {
     if (seenIds.has(pkt.id)) return;
@@ -919,7 +889,7 @@ async function handleRelay(fromPeer, pkt) {
   let n = 0;
   for (const [pid, c] of Object.entries(connections)) if (pid !== fromPeer && pid !== pkt.from && c.open && out.ttl > 0 && n < 2) { c.send(out); n++; }
   n += nativeBroadcast(out);
-  if (n > 0) { toast("📦 Kisi ka message relay kiya (+10 Karma)"); addKarma(10); }
+  if (n > 0) { toast("📦 Message relayed (+10 Karma)"); addKarma(10); }
 }
 
 function flushRelayStore(pid) { const c = connections[pid]; if (!c || !c.open) return; const keep = []; let n = 0; getRelayStore().forEach(p => { if (p.to === pid) { c.send(p); n++; } else keep.push(p); }); if (n) { saveRelayStore(keep); for (let i = 0; i < n; i++) addKarma(10); } }
@@ -931,32 +901,20 @@ window.onNativePeer = function () {
   updateMeshIndicator();
   getRelayStore().forEach(p => { if (p.ttl > 0) nativeBroadcast(p); }); 
 };
-
 window.onNativePeerDisconnected = function() {
-  if (meshNodesNearby > 0) {
-    meshNodesNearby--;
-  }
+  if (meshNodesNearby > 0) meshNodesNearby--;
   updateMeshIndicator();
-  console.log('👋 Peer disconnected, nodes:', meshNodesNearby);
 };
-
 window.onMeshConnectionState = function(state) {
   meshConnectionState = state;
-  console.log('🔗 Mesh connection state:', state);
-  
-  // Reset key broadcast flag on disconnect
-  if (state === 'DISCONNECTED') {
-    meshKeyBroadcasted = false;
-    console.log('🔄 Reset mesh key broadcast flag');
-  }
-  
+  console.log('🔗 Mesh state:', state);
+  if (state === 'DISCONNECTED') meshKeyBroadcasted = false;
   updateMeshIndicator();
 };
 
 function updateMeshIndicator() {
   const el = $('meshIndicator'); if (!el) return;
   const meshMode = localStorage.getItem('nexus_mesh_mode') === 'true';
-  
   if (!meshMode) {
     el.innerHTML = '<span class="mesh-indicator offline">📡 Mesh OFF</span>';
   } else if (meshConnectionState === 'CONNECTED' && meshNodesNearby > 0) {
@@ -971,16 +929,10 @@ function updateMeshIndicator() {
 function meshTick() {
   const online = peer && !peer.destroyed && !peer.disconnected && peer.open;
   const meshMode = localStorage.getItem('nexus_mesh_mode') === 'true';
-  
-  // ✅ FIX: Broadcast key when not connected
-  if (meshMode && NB && myPubJwk) {
-    if (meshConnectionState !== 'CONNECTED' || !meshKeyBroadcasted) {
-      console.log('🔑 Broadcasting mesh key (state:', meshConnectionState, ')');
-      broadcastMeshKeyToAll();
-      meshKeyBroadcasted = true;
-    }
+  if (meshMode && NB && myPubJwk && meshConnectionState !== 'CONNECTED') {
+    broadcastMeshKeyToAll();
+    meshKeyBroadcasted = true;
   }
-  
   if (online) getContacts().forEach(c => { if (!connections[c.peerId]) connectToPeer(c.peerId); });
   getContacts().forEach(c => {
     const queue = getQueue(c.peerId);
@@ -994,7 +946,6 @@ function meshTick() {
 
 function canSend(peerId) { return isOnline(peerId) && !!sharedKeys[peerId]; }
 function renderSettings() { $('settingsMyId').textContent = myDisplayId || 'Not generated'; }
-
 function openChat(peerId, displayName) { currentPeerId = peerId; $('chatPartnerName').textContent = displayName; $('msgBox').innerHTML = ''; getMessages(peerId).forEach(m => renderMessage(m)); showScreen('chat-screen'); updateMeshIndicator(); if (!isOnline(peerId)) connectToPeer(peerId); else updateDataStatus(true); }
 function connectToPeer(peerId) { if (!peer || peer.destroyed || peer.disconnected) { updateDataStatus(false); return; } const conn = peer.connect(peerId, { reliable: true }); connections[peerId] = conn; setupConnection(conn, peerId); }
 function receiveMessage(peerId, msg, preview) { ensureContact(peerId); saveMessage(peerId, msg); if (currentPeerId === peerId) renderMessage(msg); updateContactLast(peerId, preview); if (NB && (document.hidden || !document.hasFocus() || currentPeerId !== peerId)) { try { NB.notify(contactName(peerId), 'New message'); } catch (e) {} } }
@@ -1087,127 +1038,27 @@ async function sendText() {
       SoundFX.mesh(); toast("📡 No internet. Trying Mesh Relay...");
       setTimeout(() => meshPush(peerId), 100);
       setTimeout(() => meshPush(peerId), 3000);
-    } else { SoundFX.error(); toast("⏳ Queued. Turn ON Mesh Mode for offline sending."); }
+    } else { SoundFX.error(); toast("⏳ Queued. Turn ON Mesh Mode."); }
     if (!connections[peerId]) connectToPeer(peerId);
   }
   saveMessage(peerId, msg); renderMessage(msg); updateContactLast(peerId, text);
 }
 $('btnSend').addEventListener('click', () => { SoundFX.click(); sendText(); });
 $('msgInput').addEventListener('keypress', (e) => { if (e.key === 'Enter') sendText(); });
-
-$('btnAttach').addEventListener('click', () => {
-  SoundFX.click();
-  if (!currentPeerId) return toast("Select a contact first!");
-  const fileInput = $('fileInput');
-  fileInput.value = '';
-  fileInput.click();
-});
-
-$('fileInput').addEventListener('change', async (e) => {
-  const file = e.target.files[0];
-  e.target.value = '';
-  if (!file) return;
-  const peerId = currentPeerId;
-  if (!peerId) return toast("Select a contact first!");
-  const online = isOnline(peerId);
-  if (!online) {
-    SoundFX.error();
-    toast("📎 File queued. Will send when internet is available.");
-    return;
-  }
-  if (!sharedKeys[peerId]) {
-    SoundFX.error();
-    return toast("Encryption not ready. Wait for connection.");
-  }
-  await sendFileInChunks(peerId, file);
-});
-
+$('btnAttach').addEventListener('click', () => { SoundFX.click(); if (!currentPeerId) return toast("Select a contact first!"); const fileInput = $('fileInput'); fileInput.value = ''; fileInput.click(); });
+$('fileInput').addEventListener('change', async (e) => { const file = e.target.files[0]; e.target.value = ''; if (!file) return; const peerId = currentPeerId; if (!peerId) return toast("Select a contact first!"); const online = isOnline(peerId); if (!online) { SoundFX.error(); toast("📎 File queued. Will send when internet is available."); return; } if (!sharedKeys[peerId]) { SoundFX.error(); return toast("Encryption not ready."); } await sendFileInChunks(peerId, file); });
 $('btnMic').addEventListener('click', () => { SoundFX.click(); if (isRecording) stopRecording(); else startRecording(); });
-async function startRecording() {
-  if (!currentPeerId) return toast("Select a contact first!");
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true }); const recPeer = currentPeerId;
-    mediaRecorder = new MediaRecorder(stream); recordedChunks = []; isRecording = true; recSeconds = 0;
-    $('btnMic').classList.add('rec'); $('btnMic').innerHTML = '<i class="fa-solid fa-stop"></i>';
-    mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) recordedChunks.push(e.data); };
-    mediaRecorder.onstop = () => { stream.getTracks().forEach(t => t.stop()); sendVoiceNote(recPeer); };
-    mediaRecorder.start(); toast("Recording... tap again to send");
-    recInterval = setInterval(() => { recSeconds++; if (recSeconds >= 15) stopRecording(); }, 1000);
-  } catch (err) { SoundFX.error(); toast("Mic denied!"); }
-}
+async function startRecording() { if (!currentPeerId) return toast("Select a contact first!"); try { const stream = await navigator.mediaDevices.getUserMedia({ audio: true }); const recPeer = currentPeerId; mediaRecorder = new MediaRecorder(stream); recordedChunks = []; isRecording = true; recSeconds = 0; $('btnMic').classList.add('rec'); $('btnMic').innerHTML = '<i class="fa-solid fa-stop"></i>'; mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) recordedChunks.push(e.data); }; mediaRecorder.onstop = () => { stream.getTracks().forEach(t => t.stop()); sendVoiceNote(recPeer); }; mediaRecorder.start(); toast("Recording... tap again to send"); recInterval = setInterval(() => { recSeconds++; if (recSeconds >= 15) stopRecording(); }, 1000); } catch (err) { SoundFX.error(); toast("Mic denied!"); } }
 function stopRecording() { if (!isRecording) return; isRecording = false; clearInterval(recInterval); $('btnMic').classList.remove('rec'); $('btnMic').innerHTML = '<i class="fa-solid fa-microphone"></i>'; mediaRecorder.stop(); }
-async function sendVoiceNote(peerId) { const online = isOnline(peerId); if (!online) { SoundFX.error(); return toast("User offline! Voice not sent."); } const blob = new Blob(recordedChunks, { type:'audio/webm' }); const duration = recSeconds; const base64 = bytesToB64(new Uint8Array(await blob.arrayBuffer())); connections[peerId].send({ type:'voice', duration, enc: await encStr(peerId, base64) }); const msg = { type:'voice', duration, audioUrl:'data:audio/webm;base64,' + base64, direction:'sent', timestamp:Date.now() }; saveMessage(peerId, msg); if (currentPeerId === peerId) renderMessage(msg); updateContactLast(peerId, '🎤 Voice'); SoundFX.send(); }
+async function sendVoiceNote(peerId) { const online = isOnline(peerId); if (!online) { SoundFX.error(); return toast("User offline!"); } const blob = new Blob(recordedChunks, { type:'audio/webm' }); const duration = recSeconds; const base64 = bytesToB64(new Uint8Array(await blob.arrayBuffer())); connections[peerId].send({ type:'voice', duration, enc: await encStr(peerId, base64) }); const msg = { type:'voice', duration, audioUrl:'data:audio/webm;base64,' + base64, direction:'sent', timestamp:Date.now() }; saveMessage(peerId, msg); if (currentPeerId === peerId) renderMessage(msg); updateContactLast(peerId, '🎤 Voice'); SoundFX.send(); }
 
 $('btnStartAudioCall').addEventListener('click', () => { SoundFX.click(); initiateCall('audio'); });
 $('btnStartCall').addEventListener('click', () => { SoundFX.click(); initiateCall('video'); });
-async function initiateCall(type) {
-  if (!currentPeerId || currentCall) return;
-  const peerId = currentPeerId; const name = $('chatPartnerName').textContent;
-  $('callPartnerNameDisplay').textContent = name; $('call-ui').classList.add('active');
-  $('call-ui').classList.toggle('audio-mode', type === 'audio'); $('callStatus').textContent = "Getting media...";
-  $('btnRetryMedia').style.display = 'none'; isMuted = false; isCallActive = true; isSpeakerActive = false;
-  $('btnMute').classList.remove('active'); $('btnMute').innerHTML = '<i class="fa-solid fa-microphone"></i>';
-  $('btnSpeaker').classList.remove('active'); $('btnSpeaker').innerHTML = '<i class="fa-solid fa-volume-off"></i>';
-  startRingtone();
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: type === 'video', audio: true });
-    localStream = stream; if (type === 'video') $('localVideo').srcObject = stream;
-    if (NB) { try { NB.startCallAudio(); } catch (e) {} }
-    if (isOnline(peerId)) {
-      const call = peer.call(peerId, stream, { metadata: { type } }); currentCall = call;
-      call.on('stream', (rs) => { clearTimeout(callTimer); stopRingtone(); $('remoteVideo').srcObject = rs; $('callStatus').textContent = "Connected"; $('btnRetryMedia').style.display = 'none'; if (!call._logged) { call._logged = true; logCall('outgoing', peerId, name, type === 'video'); } });
-      call.on('close', () => { stopRingtone(); endCallUI(); });
-      call.on('error', () => { stopRingtone(); $('callStatus').textContent = "Connection failed"; $('btnRetryMedia').style.display = 'block'; });
-      clearTimeout(callTimer);
-      callTimer = setTimeout(() => { if (currentCall === call && !call._logged) { stopRingtone(); $('callStatus').textContent = "No Answer"; logCall('outgoing', peerId, name, type === 'video'); try { call.close(); } catch (e) {} setTimeout(endCallUI, 2000); } }, 30000);
-    } else { stopRingtone(); $('callStatus').textContent = "User Offline"; logCall('outgoing', peerId, name, type === 'video'); setTimeout(endCallUI, 2000); }
-  } catch (err) { stopRingtone(); $('callStatus').textContent = "Media failed - Tap retry"; $('btnRetryMedia').style.display = 'block'; SoundFX.error(); toast("Mic/Camera access denied!"); }
-}
-$('btnRetryMedia').addEventListener('click', async () => {
-  SoundFX.click(); $('btnRetryMedia').style.display = 'none'; $('callStatus').textContent = "Retrying..."; startRingtone();
-  try {
-    const type = $('call-ui').classList.contains('audio-mode') ? 'audio' : 'video';
-    const stream = await navigator.mediaDevices.getUserMedia({ video: type === 'video', audio: true });
-    if (localStream) localStream.getTracks().forEach(t => t.stop());
-    localStream = stream; if (type === 'video') $('localVideo').srcObject = stream;
-    if (NB) { try { NB.startCallAudio(); } catch (e) {} }
-    const peerId = currentPeerId; const call = peer.call(peerId, stream, { metadata: { type } }); currentCall = call;
-    call.on('stream', (rs) => { clearTimeout(callTimer); stopRingtone(); $('remoteVideo').srcObject = rs; $('callStatus').textContent = "Connected"; });
-    call.on('close', () => { stopRingtone(); endCallUI(); });
-    callTimer = setTimeout(() => { if (currentCall === call && !call._logged) { stopRingtone(); $('callStatus').textContent = "No Answer"; try { call.close(); } catch (e) {} setTimeout(endCallUI, 2000); } }, 30000);
-  } catch (err) { $('callStatus').textContent = "Media failed - Tap retry"; $('btnRetryMedia').style.display = 'block'; SoundFX.error(); }
-});
-function setupPeerCallHandler() {
-  peer.on('call', (call) => {
-    if (incomingCall || currentCall) { call.close(); return; }
-    incomingCall = call; const displayName = contactName(call.peer); const callType = call.metadata?.type || 'video';
-    $('incoming-caller-name').textContent = displayName; $('incoming-call-type').textContent = `Incoming ${callType === 'video' ? 'Video' : 'Audio'} Call...`;
-    $('incoming-call-ui').classList.add('active'); startRingtone();
-    call.on('close', () => { if (incomingCall === call) { logCall('missed', call.peer, displayName, callType === 'video'); $('incoming-call-ui').classList.remove('active'); stopRingtone(); incomingCall = null; } });
-  });
-}
+async function initiateCall(type) { if (!currentPeerId || currentCall) return; const peerId = currentPeerId; const name = $('chatPartnerName').textContent; $('callPartnerNameDisplay').textContent = name; $('call-ui').classList.add('active'); $('call-ui').classList.toggle('audio-mode', type === 'audio'); $('callStatus').textContent = "Getting media..."; $('btnRetryMedia').style.display = 'none'; isMuted = false; isCallActive = true; isSpeakerActive = false; $('btnMute').classList.remove('active'); $('btnMute').innerHTML = '<i class="fa-solid fa-microphone"></i>'; $('btnSpeaker').classList.remove('active'); $('btnSpeaker').innerHTML = '<i class="fa-solid fa-volume-off"></i>'; startRingtone(); try { const stream = await navigator.mediaDevices.getUserMedia({ video: type === 'video', audio: true }); localStream = stream; if (type === 'video') $('localVideo').srcObject = stream; if (NB) { try { NB.startCallAudio(); } catch (e) {} } if (isOnline(peerId)) { const call = peer.call(peerId, stream, { metadata: { type } }); currentCall = call; call.on('stream', (rs) => { clearTimeout(callTimer); stopRingtone(); $('remoteVideo').srcObject = rs; $('callStatus').textContent = "Connected"; $('btnRetryMedia').style.display = 'none'; if (!call._logged) { call._logged = true; logCall('outgoing', peerId, name, type === 'video'); } }); call.on('close', () => { stopRingtone(); endCallUI(); }); call.on('error', () => { stopRingtone(); $('callStatus').textContent = "Connection failed"; $('btnRetryMedia').style.display = 'block'; }); clearTimeout(callTimer); callTimer = setTimeout(() => { if (currentCall === call && !call._logged) { stopRingtone(); $('callStatus').textContent = "No Answer"; logCall('outgoing', peerId, name, type === 'video'); try { call.close(); } catch (e) {} setTimeout(endCallUI, 2000); } }, 30000); } else { stopRingtone(); $('callStatus').textContent = "User Offline"; logCall('outgoing', peerId, name, type === 'video'); setTimeout(endCallUI, 2000); } } catch (err) { stopRingtone(); $('callStatus').textContent = "Media failed"; $('btnRetryMedia').style.display = 'block'; SoundFX.error(); toast("Mic/Camera denied!"); } }
+$('btnRetryMedia').addEventListener('click', async () => { SoundFX.click(); $('btnRetryMedia').style.display = 'none'; $('callStatus').textContent = "Retrying..."; startRingtone(); try { const type = $('call-ui').classList.contains('audio-mode') ? 'audio' : 'video'; const stream = await navigator.mediaDevices.getUserMedia({ video: type === 'video', audio: true }); if (localStream) localStream.getTracks().forEach(t => t.stop()); localStream = stream; if (type === 'video') $('localVideo').srcObject = stream; if (NB) { try { NB.startCallAudio(); } catch (e) {} } const peerId = currentPeerId; const call = peer.call(peerId, stream, { metadata: { type } }); currentCall = call; call.on('stream', (rs) => { clearTimeout(callTimer); stopRingtone(); $('remoteVideo').srcObject = rs; $('callStatus').textContent = "Connected"; }); call.on('close', () => { stopRingtone(); endCallUI(); }); callTimer = setTimeout(() => { if (currentCall === call && !call._logged) { stopRingtone(); $('callStatus').textContent = "No Answer"; try { call.close(); } catch (e) {} setTimeout(endCallUI, 2000); } }, 30000); } catch (err) { $('callStatus').textContent = "Media failed"; $('btnRetryMedia').style.display = 'block'; SoundFX.error(); } });
+function setupPeerCallHandler() { peer.on('call', (call) => { if (incomingCall || currentCall) { call.close(); return; } incomingCall = call; const displayName = contactName(call.peer); const callType = call.metadata?.type || 'video'; $('incoming-caller-name').textContent = displayName; $('incoming-call-type').textContent = `Incoming ${callType === 'video' ? 'Video' : 'Audio'} Call...`; $('incoming-call-ui').classList.add('active'); startRingtone(); call.on('close', () => { if (incomingCall === call) { logCall('missed', call.peer, displayName, callType === 'video'); $('incoming-call-ui').classList.remove('active'); stopRingtone(); incomingCall = null; } }); }); }
 $('btnRejectCall').addEventListener('click', () => { SoundFX.click(); if (incomingCall) { const c = incomingCall; incomingCall = null; logCall('missed', c.peer, contactName(c.peer), c.metadata?.type === 'video'); c.close(); } $('incoming-call-ui').classList.remove('active'); stopRingtone(); });
-$('btnAcceptCall').addEventListener('click', async () => {
-  SoundFX.click(); if (!incomingCall) return;
-  const call = incomingCall; incomingCall = null; $('incoming-call-ui').classList.remove('active'); stopRingtone();
-  const displayName = contactName(call.peer); const callType = call.metadata?.type || 'video';
-  isMuted = false; isCallActive = true; isSpeakerActive = false;
-  $('btnMute').classList.remove('active'); $('btnMute').innerHTML = '<i class="fa-solid fa-microphone"></i>';
-  $('btnSpeaker').classList.remove('active'); $('btnSpeaker').innerHTML = '<i class="fa-solid fa-volume-off"></i>';
-  $('btnRetryMedia').style.display = 'none';
-  $('call-ui').classList.add('active'); $('call-ui').classList.toggle('audio-mode', callType === 'audio');
-  $('callPartnerNameDisplay').textContent = displayName; $('callStatus').textContent = "Getting media...";
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: callType === 'video', audio: true });
-    localStream = stream; if (callType === 'video') $('localVideo').srcObject = stream;
-    if (NB) { try { NB.startCallAudio(); } catch (e) {} }
-    call.answer(stream); currentCall = call; logCall('incoming', call.peer, displayName, callType === 'video');
-    $('callStatus').textContent = "Connecting...";
-    call.on('stream', (rs) => { $('remoteVideo').srcObject = rs; $('callStatus').textContent = "Connected"; });
-    call.on('close', () => { stopRingtone(); endCallUI(); });
-    call.on('error', () => { $('callStatus').textContent = "Connection failed"; $('btnRetryMedia').style.display = 'block'; });
-  } catch (err) { $('callStatus').textContent = "Media failed - Tap retry"; $('btnRetryMedia').style.display = 'block'; SoundFX.error(); toast("Mic/Camera access denied!"); }
-});
+$('btnAcceptCall').addEventListener('click', async () => { SoundFX.click(); if (!incomingCall) return; const call = incomingCall; incomingCall = null; $('incoming-call-ui').classList.remove('active'); stopRingtone(); const displayName = contactName(call.peer); const callType = call.metadata?.type || 'video'; isMuted = false; isCallActive = true; isSpeakerActive = false; $('btnMute').classList.remove('active'); $('btnMute').innerHTML = '<i class="fa-solid fa-microphone"></i>'; $('btnSpeaker').classList.remove('active'); $('btnSpeaker').innerHTML = '<i class="fa-solid fa-volume-off"></i>'; $('btnRetryMedia').style.display = 'none'; $('call-ui').classList.add('active'); $('call-ui').classList.toggle('audio-mode', callType === 'audio'); $('callPartnerNameDisplay').textContent = displayName; $('callStatus').textContent = "Getting media..."; try { const stream = await navigator.mediaDevices.getUserMedia({ video: callType === 'video', audio: true }); localStream = stream; if (callType === 'video') $('localVideo').srcObject = stream; if (NB) { try { NB.startCallAudio(); } catch (e) {} } call.answer(stream); currentCall = call; logCall('incoming', call.peer, displayName, callType === 'video'); $('callStatus').textContent = "Connecting..."; call.on('stream', (rs) => { $('remoteVideo').srcObject = rs; $('callStatus').textContent = "Connected"; }); call.on('close', () => { stopRingtone(); endCallUI(); }); call.on('error', () => { $('callStatus').textContent = "Connection failed"; $('btnRetryMedia').style.display = 'block'; }); } catch (err) { $('callStatus').textContent = "Media failed"; $('btnRetryMedia').style.display = 'block'; SoundFX.error(); toast("Mic/Camera denied!"); } });
 $('btnMute').addEventListener('click', () => { SoundFX.click(); isMuted = !isMuted; if (localStream) localStream.getAudioTracks().forEach(track => { track.enabled = !isMuted; }); const b = $('btnMute'); b.classList.toggle('active', isMuted); b.innerHTML = isMuted ? '<i class="fa-solid fa-microphone-slash"></i>' : '<i class="fa-solid fa-microphone"></i>'; toast(isMuted ? "Muted" : "Unmuted"); });
 $('btnSpeaker').addEventListener('click', () => { SoundFX.click(); if (!NB || !isCallActive) return; isSpeakerActive = !isSpeakerActive; $('btnSpeaker').classList.toggle('active', isSpeakerActive); $('btnSpeaker').innerHTML = isSpeakerActive ? '<i class="fa-solid fa-volume-up"></i>' : '<i class="fa-solid fa-volume-off"></i>'; try { NB.toggleSpeaker(isSpeakerActive); } catch (e) {} toast(isSpeakerActive ? "Speaker ON 🔊" : "Earpiece ON 🔈"); });
 window.onAudioModeChange = function(speakerOn) { isSpeakerActive = speakerOn; $('btnSpeaker').classList.toggle('active', speakerOn); $('btnSpeaker').innerHTML = speakerOn ? '<i class="fa-solid fa-volume-up"></i>' : '<i class="fa-solid fa-volume-off"></i>'; };
@@ -1216,38 +1067,14 @@ function endCallUI() { if (NB) { try { NB.endCallAudio(); } catch (e) {} } isCal
 $('btnEndCall').addEventListener('click', () => { stopRingtone(); const c = currentCall; endCallUI(); if (c) try { c.close(); } catch (e) {} });
 function logCall(type, peerId, displayName, isVideo) { saveCalls([...getCalls(), { type, peerId, displayName, isVideo, timestamp: Date.now() }]); renderCalls(); }
 
-$('btnScanQR').addEventListener('click', async () => {
-  SoundFX.click(); $('modalAddContact').classList.remove('active'); $('modalQRScan').classList.add('active'); $('qrScanStatus').textContent = "Camera starting...";
-  try {
-    if (html5QrCode) { try { html5QrCode.stop(); } catch(e) {} }
-    html5QrCode = new Html5Qrcode("qr-reader");
-    await html5QrCode.start({ facingMode: "environment" }, { fps: 10, qrbox: { width: 250, height: 250 } }, (decodedText) => {
-      SoundFX.success(); html5QrCode.stop().catch(e => {}); $('modalQRScan').classList.remove('active');
-      let peerId = decodedText.trim().toLowerCase();
-      if (peerId.startsWith('@nx_')) peerId = peerId.replace('@nx_', 'nxz');
-      else if (peerId.startsWith('nx_')) peerId = peerId.replace('nx_', 'nxz');
-      if (/^nxz\d{8}$/.test(peerId)) { $('partnerInput').value = peerId.replace('nxz', ''); $('modalAddContact').classList.add('active'); toast("QR scanned! ID filled."); }
-      else { SoundFX.error(); toast("Invalid QR code format."); }
-    }, () => {});
-    $('qrScanStatus').textContent = "Point camera at QR code...";
-  } catch (err) { $('qrScanStatus').textContent = "Camera access denied. Use manual entry."; SoundFX.error(); }
-});
+$('btnScanQR').addEventListener('click', async () => { SoundFX.click(); $('modalAddContact').classList.remove('active'); $('modalQRScan').classList.add('active'); $('qrScanStatus').textContent = "Camera starting..."; try { if (html5QrCode) { try { html5QrCode.stop(); } catch(e) {} } html5QrCode = new Html5Qrcode("qr-reader"); await html5QrCode.start({ facingMode: "environment" }, { fps: 10, qrbox: { width: 250, height: 250 } }, (decodedText) => { SoundFX.success(); html5QrCode.stop().catch(e => {}); $('modalQRScan').classList.remove('active'); let peerId = decodedText.trim().toLowerCase(); if (peerId.startsWith('@nx_')) peerId = peerId.replace('@nx_', 'nxz'); else if (peerId.startsWith('nx_')) peerId = peerId.replace('nx_', 'nxz'); if (/^nxz\d{8}$/.test(peerId)) { $('partnerInput').value = peerId.replace('nxz', ''); $('modalAddContact').classList.add('active'); toast("QR scanned!"); } else { SoundFX.error(); toast("Invalid QR code."); } }, () => {}); $('qrScanStatus').textContent = "Point camera at QR code..."; } catch (err) { $('qrScanStatus').textContent = "Camera denied."; SoundFX.error(); } });
 $('btnCloseQR').addEventListener('click', () => { SoundFX.click(); if (html5QrCode) { try { html5QrCode.stop(); } catch(e) {} } $('modalQRScan').classList.remove('active'); $('modalAddContact').classList.add('active'); });
 
-$('chatPartnerName').addEventListener('click', () => { SoundFX.click(); const c = safetyCodes[currentPeerId]; alert(c ? "Safety code (dono phones par same hona chahiye):\n\n" + c.toUpperCase() : "Secure connection abhi bana nahi hai."); });
+$('chatPartnerName').addEventListener('click', () => { SoundFX.click(); const c = safetyCodes[currentPeerId]; alert(c ? "Safety code:\n\n" + c.toUpperCase() : "Secure connection nahi bana."); });
 $('btnBackChat').addEventListener('click', () => { SoundFX.click(); if (isRecording) stopRecording(); currentPeerId = null; showScreen('main-app'); switchTab('chats'); });
 $('btnAddContact').addEventListener('click', () => { SoundFX.click(); $('modalAddContact').classList.add('active'); });
 $('btnCancelConnect').addEventListener('click', () => { SoundFX.click(); $('modalAddContact').classList.remove('active'); });
-$('btnConnect').addEventListener('click', () => {
-  SoundFX.click(); const name = $('contactNameInput').value.trim(); const numbers = $('partnerInput').value.trim();
-  if (!/^\d{8}$/.test(numbers)) { SoundFX.error(); return toast("Please enter exactly 8 digits (e.g., 32360022)"); }
-  const peerId = 'nxz' + numbers; if (peerId === myPeerId) { SoundFX.error(); return toast("That's your own ID!"); }
-  const displayName = name || peerToDisplay(peerId);
-  const contacts = getContacts();
-  if (!contacts.find(c => c.peerId === peerId)) { contacts.push({ peerId, displayName, lastMessage:null, lastTime:null }); saveContacts(contacts); }
-  $('contactNameInput').value = ''; $('partnerInput').value = ''; $('modalAddContact').classList.remove('active');
-  SoundFX.success(); openChat(peerId, contacts.find(c => c.peerId === peerId).displayName);
-});
+$('btnConnect').addEventListener('click', () => { SoundFX.click(); const name = $('contactNameInput').value.trim(); const numbers = $('partnerInput').value.trim(); if (!/^\d{8}$/.test(numbers)) { SoundFX.error(); return toast("Enter 8 digits"); } const peerId = 'nxz' + numbers; if (peerId === myPeerId) { SoundFX.error(); return toast("That's your own ID!"); } const displayName = name || peerToDisplay(peerId); const contacts = getContacts(); if (!contacts.find(c => c.peerId === peerId)) { contacts.push({ peerId, displayName, lastMessage:null, lastTime:null }); saveContacts(contacts); } $('contactNameInput').value = ''; $('partnerInput').value = ''; $('modalAddContact').classList.remove('active'); SoundFX.success(); openChat(peerId, contacts.find(c => c.peerId === peerId).displayName); });
 $('btnShowProfile').addEventListener('click', () => { SoundFX.click(); $('modalProfile').classList.add('active'); $('qrIdText').textContent = myDisplayId; $('qrDisplay').innerHTML = ''; new QRCode($('qrDisplay'), { text: myDisplayId, width: 200, height: 200 }); });
 $('btnCopyId').addEventListener('click', () => { SoundFX.click(); navigator.clipboard.writeText(myDisplayId).then(() => { SoundFX.success(); toast("Copied!"); }).catch(() => toast("Copy failed")); });
 $('btnCloseProfile').addEventListener('click', () => { SoundFX.click(); $('modalProfile').classList.remove('active'); });
@@ -1266,15 +1093,14 @@ $('btnCancelTurn').addEventListener('click', () => { SoundFX.click(); $('modalTu
 $('btnSaveTurn').addEventListener('click', () => { SoundFX.click(); const url = $('turnUrl').value.trim(); if (url && !/^turns?:/.test(url)) { SoundFX.error(); return toast("URL 'turn:' ya 'turns:' se shuru hona chahiye"); } lsSet('nexus_turn', JSON.stringify({ url, user: $('turnUser').value.trim(), pass: $('turnPass').value })); $('modalTurn').classList.remove('active'); SoundFX.success(); toast("Saved"); if (myPeerId) initPeer(myPeerId); });
 function getIce() { try { const t = JSON.parse(localStorage.getItem('nexus_turn') || 'null'); if (t && t.url) return [...ICE_SERVERS, { urls:t.url, username:t.user, credential:t.pass }]; } catch (e) {} return ICE_SERVERS; }
 
-// ✅ Mesh Debug Info
 $('btnMeshDebug').addEventListener('click', () => {
   SoundFX.click();
   if (NB) {
     try {
       const info = NB.getMeshDebugInfo();
-      alert('🔧 Mesh Debug:\n\n' + info + '\n\nStrategy auto-switches if fails.');
+      alert('🔧 Mesh Debug:\n\n' + info);
     } catch(e) {
-      alert('Debug info unavailable: ' + e.message);
+      alert('Debug unavailable: ' + e.message);
     }
   } else {
     alert('NativeBridge not available');
@@ -1289,16 +1115,9 @@ function initPeer(id) {
     lsSet('nexus_mesh_mode', 'true');
     toast("🌐 Mesh Mode auto-enabled!");
   }
-  if (NB) {
-    try { NB.meshStart(myPeerId); }
-    catch (e) {}
-  }
+  if (NB) { try { NB.meshStart(myPeerId); } catch (e) {} }
   setTimeout(() => { if (localStorage.getItem('nexus_mesh_mode') === 'true') meshTick(); }, 2000);
-  
-  peer.on('open', () => {
-    renderAllTabs();
-    meshTick();
-  });
+  peer.on('open', () => { renderAllTabs(); meshTick(); });
   clearInterval(relayTimer); relayTimer = setInterval(meshTick, 5000);
   clearInterval(meshStatusTimer); meshStatusTimer = setInterval(updateMeshIndicator, 5000);
   peer.on('connection', (conn) => { connections[conn.peer] = conn; setupConnection(conn, conn.peer); renderAllTabs(); });
@@ -1310,7 +1129,7 @@ function initPeer(id) {
       if (m && connections[m[1]] && !connections[m[1]].open) delete connections[m[1]];
       if (currentPeerId && (!m || m[1] === currentPeerId)) { toast("User offline"); updateDataStatus(false); }
     }
-    else if (err.type === 'unavailable-id') toast("This ID is already active on another device/tab");
+    else if (err.type === 'unavailable-id') toast("ID already active elsewhere");
     else toast("Error: " + err.type);
   });
 }
