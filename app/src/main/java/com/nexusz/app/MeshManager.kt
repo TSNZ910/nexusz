@@ -25,8 +25,9 @@ class MeshManager(
     private var myName = "nx"
     private val serviceId = "com.nexusz.mesh"
     
-    // ✅ PHASE 1: P2P_POINT_TO_POINT - Best for 2 devices
+    // ✅ P2P_POINT_TO_POINT - best for 2 devices
     private val strategy = Strategy.P2P_POINT_TO_POINT
+    private val strategyName = "P2P_POINT_TO_POINT"  // ✅ hardcoded string
     
     private val handler = Handler(Looper.getMainLooper())
     private var connectionState = ConnectionState.DISCONNECTED
@@ -104,13 +105,12 @@ class MeshManager(
     }
 
     fun start(name: String) {
-        Log.d("MeshManager", "🚀 Starting mesh: $name with strategy: $strategy")
+        Log.d("MeshManager", "🚀 Starting mesh: $name with strategy: $strategyName")
         stop()
         myName = name
         connectionState = ConnectionState.CONNECTING
         onConnectionStateChanged(connectionState)
 
-        // Start advertising
         try {
             client.startAdvertising(
                 myName, serviceId, connCb,
@@ -121,7 +121,6 @@ class MeshManager(
             Log.e("MeshManager", "❌ Advertising failed", e)
         }
 
-        // Start discovery
         try {
             client.startDiscovery(
                 serviceId, discCb,
@@ -170,9 +169,10 @@ class MeshManager(
     fun getConnectionState(): ConnectionState = connectionState
     
     fun getDebugInfo(): String {
+        // ✅ FIXED: strategy.name ki jagah strategyName use kiya
         return """
             State: ${connectionState.name}
-            Strategy: ${strategy.name}
+            Strategy: $strategyName
             Endpoints: ${endpoints.size}
             Pending: ${pendingConnections.size}
             Retry: $retryCount
