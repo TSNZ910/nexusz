@@ -36,7 +36,7 @@ class KeepAliveService : Service() {
             .build()
 
         startForeground(NOTIFICATION_ID, notification)
-        Log.d("KeepAliveService", "✅ Service started with wake lock")
+        Log.d("KeepAliveService", "✅ Service started")
 
         return START_STICKY
     }
