@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>NEXUS-Z v1.9.1</title>
+<title>NEXUS-Z v1.9.2</title>
 <link rel="manifest" href="./manifest.json">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
@@ -171,7 +171,7 @@ input:checked + .slider:before { transform: translateX(24px); }
 <div id="onboarding" class="app-screen">
   <i class="fa-solid fa-shield-halved logo"></i>
   <h1>NEXUS-Z</h1>
-  <p class="sub">v1.9.1 - Mesh Disconnect Fix</p>
+  <p class="sub">v1.9.2 - Mesh Key Exchange Fix</p>
   <button class="btn-main" id="btnStart">Generate New ID</button>
   <button class="btn-main btn-secondary" id="btnRestore">Restore Existing ID</button>
 </div>
@@ -792,11 +792,23 @@ function handleFileChunk(data, peerId) {
   }
 }
 
+// ✅ FIXED: Wait for key exchange before failing
 async function sendViaMesh(peerId, item) {
   if (!(await ensureShared(peerId))) {
+    console.log('🔑 No shared key, broadcasting via mesh...');
     broadcastMeshKeyToAll();
-    return false;
+    
+    // Wait 2 seconds for key exchange
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    
+    // Check again
+    if (!(await ensureShared(peerId))) {
+      console.log('❌ Still no shared key after broadcast');
+      return false;
+    }
+    console.log('✅ Shared key established via mesh');
   }
+  
   const enc = await encStr(peerId, JSON.stringify({ text:item.text, ts:item.ts }));
   const pkt = { type:'relay', id:item.id, from:myPeerId, to:peerId, ttl:MESH_TTL, ts:Date.now(), enc };
   let n = 0;
@@ -812,22 +824,46 @@ function broadcastMeshKeyToAll() {
   for (const [pid, c] of Object.entries(connections)) { if (c.open) { try { c.send(pkt); } catch(e) {} } }
 }
 
+// ✅ FIXED: Retry if key exchange pending
 async function meshPush(peerId) {
-  const q = getQueue(peerId); if (q.length === 0) return;
+  const q = getQueue(peerId); 
+  if (q.length === 0) return;
+  
+  console.log('📤 Attempting mesh push for', q.length, 'messages');
+  
   let changed = false;
+  let retryNeeded = false;
+  
   for (const it of q) {
     if (it.id && !it.meshed && it.type === 'text') {
       const success = await sendViaMesh(peerId, it).catch(() => false);
-      if (success) { it.meshed = true; changed = true; }
+      if (success) { 
+        it.meshed = true; 
+        changed = true; 
+      } else if (!sharedKeys[peerId]) {
+        retryNeeded = true;
+      }
     }
   }
-  if (changed) { lsSet('nexus_local_queue_' + peerId, JSON.stringify(q)); SoundFX.mesh(); toast('📡 Messages sent via Mesh Relay!'); }
+  
+  if (changed) { 
+    lsSet('nexus_local_queue_' + peerId, JSON.stringify(q)); 
+    SoundFX.mesh(); 
+    toast('📡 Messages sent via Mesh Relay!'); 
+  }
+  
+  // Retry after 5 seconds if key exchange is pending
+  if (retryNeeded && !changed) {
+    console.log('⏳ Retrying mesh push in 5 seconds...');
+    setTimeout(() => meshPush(peerId), 5000);
+  }
 }
 
 async function handleRelay(fromPeer, pkt) {
   if (!pkt || !pkt.type) return;
   if (pkt.type === 'heartbeat') return;
   if (pkt.type === 'mesh_key') {
+    console.log('🔑 Received mesh key from:', pkt.from);
     const contacts = getContacts();
     const c = contacts.find(x => x.peerId === pkt.from);
     if (c && pkt.jwk) {
@@ -835,6 +871,7 @@ async function handleRelay(fromPeer, pkt) {
         c.pubKey = { x: pkt.jwk.x, y: pkt.jwk.y }; saveContacts(contacts);
       }
       await deriveShared(pkt.from, pkt.jwk);
+      console.log('✅ Shared key established via mesh with:', pkt.from);
       setTimeout(() => meshPush(pkt.from), 500);
     }
     return;
