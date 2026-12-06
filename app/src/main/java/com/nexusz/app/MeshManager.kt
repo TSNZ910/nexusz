@@ -16,75 +16,72 @@ class MeshManager(
     private val onConnectionStateChanged: (ConnectionState) -> Unit
 ) {
     enum class ConnectionState {
-        DISCONNECTED, CONNECTING, CONNECTED, DISCONNECTING
+        DISCONNECTED, CONNECTING, CONNECTED
     }
 
     private val client = Nearby.getConnectionsClient(ctx)
     private val endpoints: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val pendingConnections: MutableSet<String> = ConcurrentHashMap.newKeySet()
-    private val lastConnectedPeers: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private var myName = "nx"
     private val serviceId = "com.nexusz.mesh"
-    private val strategy = Strategy.P2P_CLUSTER
+    
+    // ✅ PHASE 1: P2P_POINT_TO_POINT - Best for 2 devices
+    private val strategy = Strategy.P2P_POINT_TO_POINT
     
     private val handler = Handler(Looper.getMainLooper())
     private var connectionState = ConnectionState.DISCONNECTED
     private var retryCount = 0
-    private var heartbeatTimer: Runnable? = null
-    private var retryTimer: Runnable? = null
-    private val HEARTBEAT_INTERVAL = 15000L
-    private val RETRY_BASE_DELAY = 2000L
-    private val MAX_RETRY_DELAY = 30000L
+    private var discoveryRefreshRunnable: Runnable? = null
+    private var retryRunnable: Runnable? = null
     
     private val payloadCb = object : PayloadCallback() {
         override fun onPayloadReceived(id: String, p: Payload) {
-            Log.d("MeshManager", "📥 Payload received from: $id")
-            p.asBytes()?.let {
-                val message = String(it, Charsets.UTF_8)
-                onPacket(message)
+            Log.d("MeshManager", "📥 Payload from: $id")
+            p.asBytes()?.let { 
+                val msg = String(it, Charsets.UTF_8)
+                Log.d("MeshManager", "📥 Message length: ${msg.length}")
+                onPacket(msg) 
             }
         }
-
         override fun onPayloadTransferUpdate(id: String, u: PayloadTransferUpdate) {}
     }
 
     private val connCb = object : ConnectionLifecycleCallback() {
         override fun onConnectionInitiated(id: String, info: ConnectionInfo) {
-            Log.d("MeshManager", "🤝 Connection initiated with: $id")
+            Log.d("MeshManager", "🤝 Connection initiated: $id (${info.endpointName})")
             client.acceptConnection(id, payloadCb)
         }
 
         override fun onConnectionResult(id: String, r: ConnectionResolution) {
-            Log.d("MeshManager", "🔗 Connection result for $id: ${r.status.statusCode}")
+            Log.d("MeshManager", "🔗 Result for $id: ${r.status.statusCode}")
             pendingConnections.remove(id)
             
             if (r.status.isSuccess) {
                 endpoints.add(id)
-                lastConnectedPeers.add(id)
                 connectionState = ConnectionState.CONNECTED
                 retryCount = 0
-                Log.d("MeshManager", "✅ Connected to: $id. Total: ${endpoints.size}")
+                Log.d("MeshManager", "✅ CONNECTED! Total endpoints: ${endpoints.size}")
                 onConnectionStateChanged(connectionState)
                 onPeer()
-                startHeartbeat()
             } else {
-                Log.d("MeshManager", "❌ Connection failed for: $id")
+                Log.d("MeshManager", "❌ Connection failed for $id")
+                if (endpoints.isEmpty()) {
+                    connectionState = ConnectionState.DISCONNECTED
+                    onConnectionStateChanged(connectionState)
+                }
                 scheduleRetry()
             }
         }
 
         override fun onDisconnected(id: String) {
-            Log.d("MeshManager", "👋 Disconnected from: $id")
+            Log.d("MeshManager", "👋 Disconnected: $id")
             endpoints.remove(id)
             pendingConnections.remove(id)
-            
-            // Notify JavaScript about disconnection
             onPeerDisconnected()
             
             if (endpoints.isEmpty()) {
                 connectionState = ConnectionState.DISCONNECTED
                 onConnectionStateChanged(connectionState)
-                stopHeartbeat()
                 scheduleRetry()
             }
         }
@@ -92,8 +89,7 @@ class MeshManager(
 
     private val discCb = object : EndpointDiscoveryCallback() {
         override fun onEndpointFound(id: String, info: DiscoveredEndpointInfo) {
-            Log.d("MeshManager", "🔍 Endpoint found: $id")
-            
+            Log.d("MeshManager", "🔍 Endpoint found: $id (${info.endpointName})")
             if (!endpoints.contains(id) && !pendingConnections.contains(id)) {
                 pendingConnections.add(id)
                 Log.d("MeshManager", "📤 Requesting connection to: $id")
@@ -108,119 +104,113 @@ class MeshManager(
     }
 
     fun start(name: String) {
-        Log.d("MeshManager", "🚀 Starting mesh with name: $name")
+        Log.d("MeshManager", "🚀 Starting mesh: $name with strategy: $strategy")
         stop()
         myName = name
         connectionState = ConnectionState.CONNECTING
         onConnectionStateChanged(connectionState)
 
+        // Start advertising
         try {
-            client.startAdvertising(myName, serviceId, connCb, AdvertisingOptions.Builder().setStrategy(strategy).build())
+            client.startAdvertising(
+                myName, serviceId, connCb,
+                AdvertisingOptions.Builder().setStrategy(strategy).build()
+            )
+            Log.d("MeshManager", "✅ Advertising started")
         } catch (e: Exception) {
-            Log.e("MeshManager", "Advertising failed", e)
+            Log.e("MeshManager", "❌ Advertising failed", e)
         }
 
+        // Start discovery
         try {
-            client.startDiscovery(serviceId, discCb, DiscoveryOptions.Builder().setStrategy(strategy).build())
+            client.startDiscovery(
+                serviceId, discCb,
+                DiscoveryOptions.Builder().setStrategy(strategy).build()
+            )
+            Log.d("MeshManager", "✅ Discovery started")
         } catch (e: Exception) {
-            Log.e("MeshManager", "Discovery failed", e)
+            Log.e("MeshManager", "❌ Discovery failed", e)
         }
 
-        // Refresh discovery every 30 seconds to fix Nearby bug
-        handler.postDelayed(object : Runnable {
+        // ✅ Discovery refresh every 5 seconds
+        discoveryRefreshRunnable = object : Runnable {
             override fun run() {
                 if (connectionState != ConnectionState.CONNECTED) {
                     Log.d("MeshManager", "🔄 Refreshing discovery...")
                     try {
                         client.stopDiscovery()
-                        client.startDiscovery(serviceId, discCb, DiscoveryOptions.Builder().setStrategy(strategy).build())
+                        client.startDiscovery(
+                            serviceId, discCb,
+                            DiscoveryOptions.Builder().setStrategy(strategy).build()
+                        )
                     } catch (e: Exception) {
-                        Log.e("MeshManager", "Discovery refresh failed", e)
+                        Log.e("MeshManager", "❌ Discovery refresh failed", e)
                     }
                 }
-                handler.postDelayed(this, 30000)
+                handler.postDelayed(this, 5000)
             }
-        }, 30000)
-
-        Log.d("MeshManager", "✅ Mesh started")
+        }
+        handler.postDelayed(discoveryRefreshRunnable!!, 5000)
     }
 
     fun broadcast(json: String): Int {
         val list = endpoints.toList()
-        Log.d("MeshManager", "📡 Broadcasting to ${list.size} endpoints")
-
-        if (list.isEmpty()) {
-            return 0
-        }
-
+        if (list.isEmpty()) return 0
         try {
             client.sendPayload(list, Payload.fromBytes(json.toByteArray(Charsets.UTF_8)))
+            Log.d("MeshManager", "📡 Broadcast to ${list.size} devices")
             return list.size
         } catch (e: Exception) {
-            Log.e("MeshManager", "Broadcast failed", e)
+            Log.e("MeshManager", "❌ Broadcast failed", e)
             return 0
         }
     }
 
-    fun getEndpointCount(): Int {
-        return endpoints.size
-    }
-
-    fun getConnectionState(): ConnectionState {
-        return connectionState
-    }
-
-    private fun startHeartbeat() {
-        stopHeartbeat()
-        heartbeatTimer = object : Runnable {
-            override fun run() {
-                if (connectionState == ConnectionState.CONNECTED && endpoints.isNotEmpty()) {
-                    val ping = """{"type":"heartbeat","ts":${System.currentTimeMillis()}}"""
-                    broadcast(ping)
-                    Log.d("MeshManager", "💓 Heartbeat sent")
-                }
-                handler.postDelayed(this, HEARTBEAT_INTERVAL)
-            }
-        }
-        handler.post(heartbeatTimer!!)
-    }
-
-    private fun stopHeartbeat() {
-        heartbeatTimer?.let { handler.removeCallbacks(it) }
-        heartbeatTimer = null
+    fun getEndpointCount(): Int = endpoints.size
+    fun getConnectionState(): ConnectionState = connectionState
+    
+    fun getDebugInfo(): String {
+        return """
+            State: ${connectionState.name}
+            Strategy: ${strategy.name}
+            Endpoints: ${endpoints.size}
+            Pending: ${pendingConnections.size}
+            Retry: $retryCount
+        """.trimIndent()
     }
 
     private fun scheduleRetry() {
-        retryTimer?.let { handler.removeCallbacks(it) }
-        
-        val delay = Math.min(RETRY_BASE_DELAY * (1 shl retryCount), MAX_RETRY_DELAY)
+        retryRunnable?.let { handler.removeCallbacks(it) }
         retryCount++
+        val delay = Math.min(2000L * retryCount, 10000L)
+        Log.d("MeshManager", "⏳ Retry in ${delay}ms (attempt $retryCount)")
         
-        Log.d("MeshManager", "⏳ Scheduling retry in ${delay}ms (attempt $retryCount)")
-        
-        retryTimer = Runnable {
+        retryRunnable = Runnable {
             if (connectionState == ConnectionState.DISCONNECTED) {
-                Log.d("MeshManager", "🔄 Retrying connection...")
+                Log.d("MeshManager", "🔄 Retrying discovery...")
+                connectionState = ConnectionState.CONNECTING
+                onConnectionStateChanged(connectionState)
                 try {
                     client.stopDiscovery()
-                    client.startDiscovery(serviceId, discCb, DiscoveryOptions.Builder().setStrategy(strategy).build())
+                    client.startDiscovery(
+                        serviceId, discCb,
+                        DiscoveryOptions.Builder().setStrategy(strategy).build()
+                    )
                 } catch (e: Exception) {
-                    Log.e("MeshManager", "Retry discovery failed", e)
+                    Log.e("MeshManager", "❌ Retry failed", e)
                 }
             }
         }
-        handler.postDelayed(retryTimer!!, delay)
+        handler.postDelayed(retryRunnable!!, delay)
     }
 
     fun stop() {
         Log.d("MeshManager", "🛑 Stopping mesh")
-        stopHeartbeat()
-        retryTimer?.let { handler.removeCallbacks(it) }
-        
+        discoveryRefreshRunnable?.let { handler.removeCallbacks(it) }
+        retryRunnable?.let { handler.removeCallbacks(it) }
         try { client.stopAdvertising() } catch (e: Exception) {}
         try { client.stopDiscovery() } catch (e: Exception) {}
         try { client.stopAllEndpoints() } catch (e: Exception) {}
-        
         endpoints.clear()
         pendingConnections.clear()
         connectionState = ConnectionState.DISCONNECTED
