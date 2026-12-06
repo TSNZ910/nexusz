@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>NEXUS-Z v1.9</title>
+<title>NEXUS-Z v1.9.1</title>
 <link rel="manifest" href="./manifest.json">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
@@ -171,7 +171,7 @@ input:checked + .slider:before { transform: translateX(24px); }
 <div id="onboarding" class="app-screen">
   <i class="fa-solid fa-shield-halved logo"></i>
   <h1>NEXUS-Z</h1>
-  <p class="sub">v1.9 - 95% Reliable Mesh</p>
+  <p class="sub">v1.9.1 - Mesh Disconnect Fix</p>
   <button class="btn-main" id="btnStart">Generate New ID</button>
   <button class="btn-main btn-secondary" id="btnRestore">Restore Existing ID</button>
 </div>
@@ -877,6 +877,14 @@ window.onNativePeer = function () {
   getRelayStore().forEach(p => { if (p.ttl > 0) nativeBroadcast(p); }); 
 };
 
+window.onNativePeerDisconnected = function() {
+  if (meshNodesNearby > 0) {
+    meshNodesNearby--;
+  }
+  updateMeshIndicator();
+  console.log('👋 Peer disconnected, nodes:', meshNodesNearby);
+};
+
 window.onMeshConnectionState = function(state) {
   meshConnectionState = state;
   console.log('🔗 Mesh connection state:', state);
@@ -1203,11 +1211,13 @@ function initPeer(id) {
     try { NB.meshStart(myPeerId); }
     catch (e) {}
   }
+  setTimeout(() => { if (localStorage.getItem('nexus_mesh_mode') === 'true') meshTick(); }, 2000);
+  
   peer.on('open', () => {
     renderAllTabs();
     meshTick();
   });
-  clearInterval(relayTimer); relayTimer = setInterval(meshTick, 10000);
+  clearInterval(relayTimer); relayTimer = setInterval(meshTick, 5000);
   clearInterval(meshStatusTimer); meshStatusTimer = setInterval(updateMeshIndicator, 5000);
   peer.on('connection', (conn) => { connections[conn.peer] = conn; setupConnection(conn, conn.peer); renderAllTabs(); });
   peer.on('disconnected', () => { setTimeout(() => { if (peer && !peer.destroyed) peer.reconnect(); }, 2000); });
