@@ -387,6 +387,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                         Log.d("MainActivity", "👥 New mesh peer discovered")
                         web.post { web.evaluateJavascript("window.onNativePeer && window.onNativePeer()", null) }
                     },
+                    onPeerDisconnected = {
+                        Log.d("MainActivity", "👋 Mesh peer disconnected")
+                        web.post { web.evaluateJavascript("window.onNativePeerDisconnected && window.onNativePeerDisconnected()", null) }
+                    },
                     onConnectionStateChanged = { state ->
                         Log.d("MainActivity", "🔗 Connection state: $state")
                         web.post { 
