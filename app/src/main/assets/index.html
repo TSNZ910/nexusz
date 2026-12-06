@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>NEXUS-Z v1.9.2</title>
+<title>NEXUS-Z v1.9.3</title>
 <link rel="manifest" href="./manifest.json">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
@@ -171,7 +171,7 @@ input:checked + .slider:before { transform: translateX(24px); }
 <div id="onboarding" class="app-screen">
   <i class="fa-solid fa-shield-halved logo"></i>
   <h1>NEXUS-Z</h1>
-  <p class="sub">v1.9.2 - Mesh Key Exchange Fix</p>
+  <p class="sub">v1.9.3 - Bidirectional Key Exchange</p>
   <button class="btn-main" id="btnStart">Generate New ID</button>
   <button class="btn-main btn-secondary" id="btnRestore">Restore Existing ID</button>
 </div>
@@ -232,6 +232,13 @@ input:checked + .slider:before { transform: translateX(24px); }
       <div class="settings-item" id="btnShowProfile"><i class="fa-solid fa-user-secret"></i><div class="settings-item-text"><div class="settings-item-title">My Profile</div><div class="item-sub" id="settingsMyId">Loading...</div></div></div>
       <div class="settings-item" id="btnShowRecovery"><i class="fa-solid fa-key"></i><div class="settings-item-text"><div class="settings-item-title">Recovery Code</div></div></div>
       <div class="settings-item" id="btnChangePin"><i class="fa-solid fa-lock"></i><div class="settings-item-text"><div class="settings-item-title">Change PIN</div></div></div>
+      <div class="settings-item" id="btnMeshDebug">
+        <i class="fa-solid fa-bug"></i>
+        <div class="settings-item-text">
+          <div class="settings-item-title">Mesh Debug Info</div>
+          <div class="settings-item-sub" id="meshDebugText">Tap to check</div>
+        </div>
+      </div>
       <button class="panic-btn-large" id="btnPanic"><i class="fa-solid fa-radiation"></i> INITIATE WIPE</button>
     </div>
   </div>
@@ -792,18 +799,19 @@ function handleFileChunk(data, peerId) {
   }
 }
 
-// ✅ FIXED: Wait for key exchange before failing
+// ✅ CRITICAL FIX: Bidirectional key exchange
 async function sendViaMesh(peerId, item) {
+  // Check if we have shared key
   if (!(await ensureShared(peerId))) {
-    console.log('🔑 No shared key, broadcasting via mesh...');
+    console.log('🔑 No shared key, broadcasting our key...');
     broadcastMeshKeyToAll();
     
-    // Wait 2 seconds for key exchange
-    await new Promise(resolve => setTimeout(resolve, 2000));
+    // Wait 3 seconds for bidirectional key exchange
+    await new Promise(resolve => setTimeout(resolve, 3000));
     
     // Check again
     if (!(await ensureShared(peerId))) {
-      console.log('❌ Still no shared key after broadcast');
+      console.log('❌ Still no shared key after 3 seconds');
       return false;
     }
     console.log('✅ Shared key established via mesh');
@@ -817,14 +825,16 @@ async function sendViaMesh(peerId, item) {
   return n > 0;
 }
 
+// ✅ CRITICAL FIX: Broadcast key to all
 function broadcastMeshKeyToAll() {
   if (!myPubJwk) return;
   const pkt = { type:'mesh_key', from:myPeerId, jwk:myPubJwk, ts:Date.now(), broadcast:true };
   nativeBroadcast(pkt);
   for (const [pid, c] of Object.entries(connections)) { if (c.open) { try { c.send(pkt); } catch(e) {} } }
+  console.log('📡 Broadcasted mesh key to all');
 }
 
-// ✅ FIXED: Retry if key exchange pending
+// ✅ CRITICAL FIX: Retry with key exchange
 async function meshPush(peerId) {
   const q = getQueue(peerId); 
   if (q.length === 0) return;
@@ -859,9 +869,11 @@ async function meshPush(peerId) {
   }
 }
 
+// ✅ CRITICAL FIX: Handle mesh key with bidirectional exchange
 async function handleRelay(fromPeer, pkt) {
   if (!pkt || !pkt.type) return;
   if (pkt.type === 'heartbeat') return;
+  
   if (pkt.type === 'mesh_key') {
     console.log('🔑 Received mesh key from:', pkt.from);
     const contacts = getContacts();
@@ -872,10 +884,16 @@ async function handleRelay(fromPeer, pkt) {
       }
       await deriveShared(pkt.from, pkt.jwk);
       console.log('✅ Shared key established via mesh with:', pkt.from);
+      
+      // ✅ CRITICAL: Send our key back (bidirectional)
+      console.log('📤 Sending our key back to:', pkt.from);
+      broadcastMeshKeyToAll();
+      
       setTimeout(() => meshPush(pkt.from), 500);
     }
     return;
   }
+  
   if (!pkt.id || !pkt.to || !pkt.from || !pkt.enc || typeof pkt.ttl !== 'number') return;
   if (pkt.to === myPeerId) {
     if (seenIds.has(pkt.id)) return;
@@ -925,6 +943,13 @@ window.onNativePeerDisconnected = function() {
 window.onMeshConnectionState = function(state) {
   meshConnectionState = state;
   console.log('🔗 Mesh connection state:', state);
+  
+  // Reset key broadcast flag on disconnect
+  if (state === 'DISCONNECTED') {
+    meshKeyBroadcasted = false;
+    console.log('🔄 Reset mesh key broadcast flag');
+  }
+  
   updateMeshIndicator();
 };
 
@@ -947,10 +972,15 @@ function meshTick() {
   const online = peer && !peer.destroyed && !peer.disconnected && peer.open;
   const meshMode = localStorage.getItem('nexus_mesh_mode') === 'true';
   
-  if (meshMode && NB && !meshKeyBroadcasted && myPubJwk) {
-    broadcastMeshKeyToAll();
-    meshKeyBroadcasted = true;
+  // ✅ FIX: Broadcast key when not connected
+  if (meshMode && NB && myPubJwk) {
+    if (meshConnectionState !== 'CONNECTED' || !meshKeyBroadcasted) {
+      console.log('🔑 Broadcasting mesh key (state:', meshConnectionState, ')');
+      broadcastMeshKeyToAll();
+      meshKeyBroadcasted = true;
+    }
   }
+  
   if (online) getContacts().forEach(c => { if (!connections[c.peerId]) connectToPeer(c.peerId); });
   getContacts().forEach(c => {
     const queue = getQueue(c.peerId);
@@ -1235,6 +1265,21 @@ $('btnTurn').addEventListener('click', () => { SoundFX.click(); let t = {}; try 
 $('btnCancelTurn').addEventListener('click', () => { SoundFX.click(); $('modalTurn').classList.remove('active'); });
 $('btnSaveTurn').addEventListener('click', () => { SoundFX.click(); const url = $('turnUrl').value.trim(); if (url && !/^turns?:/.test(url)) { SoundFX.error(); return toast("URL 'turn:' ya 'turns:' se shuru hona chahiye"); } lsSet('nexus_turn', JSON.stringify({ url, user: $('turnUser').value.trim(), pass: $('turnPass').value })); $('modalTurn').classList.remove('active'); SoundFX.success(); toast("Saved"); if (myPeerId) initPeer(myPeerId); });
 function getIce() { try { const t = JSON.parse(localStorage.getItem('nexus_turn') || 'null'); if (t && t.url) return [...ICE_SERVERS, { urls:t.url, username:t.user, credential:t.pass }]; } catch (e) {} return ICE_SERVERS; }
+
+// ✅ Mesh Debug Info
+$('btnMeshDebug').addEventListener('click', () => {
+  SoundFX.click();
+  if (NB) {
+    try {
+      const info = NB.getMeshDebugInfo();
+      alert('🔧 Mesh Debug:\n\n' + info + '\n\nStrategy auto-switches if fails.');
+    } catch(e) {
+      alert('Debug info unavailable: ' + e.message);
+    }
+  } else {
+    alert('NativeBridge not available');
+  }
+});
 
 function initPeer(id) {
   if (peer) peer.destroy();
